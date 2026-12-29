@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'net.haxtech.folio'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'net.haxtech.folio'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+        resValue 'string', 'default_server', providers.environmentVariable('FOLIO_SERVER').getOrElse('')
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    if (System.getenv('FOLIO_STORE')) {
+        signingConfigs {
+            personal {
+                storeFile file(System.getenv('FOLIO_STORE'))
+                storePassword System.getenv('FOLIO_KEY')
+                keyAlias 'folio'
+                keyPassword System.getenv('FOLIO_KEY')
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.personal
+    }
+}

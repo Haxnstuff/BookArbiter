@@ -1,0 +1,15 @@
+.gradle/
+local.properties
+**/build/
+node_modules/
+*.jks
+*.keystore
+*.apk
+*.idsig
+tests/out/
+app/src/main/assets/vendor/
+!package-lock.json
+*.p12
+signing.xml
+*.zip
+.idea/

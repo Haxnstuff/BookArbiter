@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Folio</title>
+    <link rel="stylesheet" href="folio.css" />
+    <link rel="stylesheet" href="reader.css" />
+    <script src="vendor/zip.js" defer></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <div id="home">
+      <main></main>
+      <div id="mini" hidden></div>
+      <nav></nav>
+    </div>
+    <div id="reader" hidden></div>
+    <div id="shade" hidden><section id="sheet" role="dialog" aria-modal="true"></section></div>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
