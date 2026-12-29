@@ -37,7 +37,7 @@ async function test() {
       call(id, method, args) {
         const p = JSON.parse(args)
         let value = {}
-        if (method === 'init') value = { files: [], user: '', server: '' }
+        if (method === 'init') value = { files: [], user: '', server: '', version: '1.0.1' }
         if (method === 'login') value = { server: p.server, user: p.user }
         if (method === 'list')
           value = {
@@ -78,19 +78,58 @@ async function test() {
     await z.fill(String(v))
     await z.press('Enter')
   }
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, points, timestamp) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      timestamp,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    })
+  const swipe = async (from, to, duration = 0.22) => {
+    const start = Date.now() / 1000
+    await touch('touchStart', [[from, 300]], start)
+    await touch('touchMove', [[(from + to) / 2, 300]], start + duration / 2)
+    await touch('touchMove', [[to, 300]], start + duration * 0.95)
+    await touch('touchEnd', [], start + duration)
+    await page.waitForSelector('#stage canvas')
+  }
   try {
     await page.goto('https://folio.invalid/index.html')
     await page.waitForSelector('.hero')
+    assert.equal(await page.title(), 'BookArbiter')
+    assert.equal(await page.innerText('.brand'), 'BookArbiter')
     await snap('home')
     await click('open:atlas')
     await page.waitForSelector('canvas')
     await snap('pdf')
     await setZoom(137.5)
     assert.equal(await z.inputValue(), '137.5')
+    const zoomedWidth = await page.locator('#stage').evaluate((el) => el.clientWidth)
+    const beforePan = await page.locator('#stage').boundingBox()
+    await swipe(310, 80, 0.65)
+    assert((await page.locator('#stage').boundingBox()).x < beforePan.x)
+    assert.equal(await page.innerText('#page'), '1 / 4')
+    for (const number of [2, 3, 2, 1]) {
+      const forward = number > parseInt(await page.innerText('#page'))
+      await swipe(forward ? 310 : 80, forward ? 80 : 310)
+      assert.equal(await page.innerText('#page'), number + ' / 4')
+      assert.equal(await z.inputValue(), '137.5')
+      assert.equal(await page.locator('#stage').evaluate((el) => el.clientWidth), zoomedWidth)
+    }
+    await setZoom(30)
+    await swipe(310, 80)
+    assert.equal(await page.innerText('#page'), '2 / 4')
+    assert.equal(await z.inputValue(), '30')
+    await swipe(80, 310)
+    assert.equal(await page.innerText('#page'), '1 / 4')
+    await setZoom(137.5)
     await z.tap()
     assert(await z.evaluate((el) => document.activeElement === el))
-    await page.keyboard.type('141.2')
-    await page.waitForTimeout(415)
+    await page.keyboard.type('14')
+    await page.waitForTimeout(80)
+    await page.keyboard.type('1.2')
+    assert.equal(await z.inputValue(), '141.2')
+    await page.waitForSelector('#dock .zoomRange[aria-valuetext="141.2%"]')
     assert.equal(await page.locator('#dock .zoomRange').getAttribute('aria-valuetext'), '141.2%')
     await z.press('Enter')
     await setZoom(137.5)
@@ -163,9 +202,6 @@ async function test() {
       await setZoom(30)
       await snap('map30')
       const rail = await page.locator('#dock .zoomRange').boundingBox()
-      const cdp = await page.context().newCDPSession(page)
-      const touch = (type, points) =>
-        cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
       const box = await z.boundingBox()
       await touch('touchStart', [[box.x + 15, box.y + 15]])
       await touch('touchMove', [[box.x + 42, box.y + 15]])
@@ -221,10 +257,14 @@ async function test() {
     }
     await click('tab:Settings')
     await snap('settings')
+    assert.match(await page.innerText('[data-do="credits"]'), /About BookArbiter/)
+    await click('credits')
+    assert.match(await page.innerText('#sheet'), /BookArbiter/)
+    await click('dismiss')
     await click('theme:Cloud')
     await click('tab:Library')
     await snap('cloud')
-    await click('tab:BookOrbit')
+    await click('tab:Server')
     assert.equal(await page.inputValue('[name=server]'), '')
     await page.fill('[name=server]', 'https://books.example.org')
     await page.fill('[name=user]', 'Reader')
@@ -253,12 +293,14 @@ async function test() {
     })
     await click('tab:Library')
     for (const [width, height] of [
+      [320, 710],
       [360, 750],
       [844, 390],
       [768, 1024],
     ]) {
       await page.setViewportSize({ width, height })
       await snap('size' + width)
+      assert(await page.locator('.top').evaluate((el) => el.scrollWidth <= el.clientWidth))
       assert(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth))
     }
     assert.deepEqual(errors, [])

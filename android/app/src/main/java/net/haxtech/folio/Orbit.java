@@ -52,12 +52,12 @@ final class Orbit {
     synchronized JSONObject status() throws Exception {
         return new JSONObject().put("server",server).put("user",user);
     }
-    private static HttpURLConnection connect(String host, String route, String token, JSONObject data) throws Exception {
+    private HttpURLConnection connect(String host, String route, String token, JSONObject data) throws Exception {
         HttpURLConnection c = (HttpURLConnection)new URL(host+"/api/v1/"+route).openConnection();
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(12000);
         c.setReadTimeout(45000);
-        c.setRequestProperty("User-Agent","Folio Android/1.0");
+        c.setRequestProperty("User-Agent",context.getString(R.string.app_name)+" Android/"+BuildConfig.VERSION_NAME);
         if (token!=null) c.setRequestProperty("Authorization","Bearer "+token);
         if (data!=null) {
             c.setDoOutput(true);
@@ -97,7 +97,7 @@ final class Orbit {
             throw new IOException("Enter the HTTPS address of your BookOrbit server.");
         String name=request.getString("user").trim();
         JSONObject dto=new JSONObject().put("username",name).put("password",request.getString("pass"))
-                .put("clientKind","native").put("deviceLabel","Folio for Android");
+                .put("clientKind","native").put("deviceLabel",context.getString(R.string.app_name)+" for Android");
         accept(host,name,json(connect(host,"auth/login",null,dto)));
         return status();
     }

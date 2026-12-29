@@ -3,13 +3,15 @@ plugins { id 'com.android.application' }
 android {
     namespace 'net.haxtech.folio'
     compileSdk 34
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'net.haxtech.folio'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
-        resValue 'string', 'default_server', providers.environmentVariable('FOLIO_SERVER').getOrElse('')
+        versionCode 2
+        versionName "1.0.1"
+        resValue 'string', 'default_server', providers.environmentVariable('BOOKARBITER_SERVER')
+                .orElse(providers.environmentVariable('FOLIO_SERVER')).getOrElse('')
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

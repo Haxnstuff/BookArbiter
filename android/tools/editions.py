@@ -1,4 +1,4 @@
-"""Build Folio's three original, offline sample editions."""
+"""Build BookArbiter's three original, offline sample editions."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from reportlab.pdfgen.canvas import Canvas
@@ -92,11 +92,11 @@ with ZipFile(root/'moons.epub','w',ZIP_DEFLATED) as z:
         items+=f'<item id="c{i}" href="{i}.xhtml" media-type="application/xhtml+xml"/>'
         spine+=f'<itemref idref="c{i}"/>'
         z.writestr(f'{i}.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><head><title>'+name+'</title></head><body><h1>'+name+'</h1>'+''.join('<p>'+s+'</p>' for s in body.split('\n\n'))+'</body></html>')
-    z.writestr('book.opf',f'<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:folio:moons</dc:identifier><dc:title>Paper Moons</dc:title><dc:language>en</dc:language></metadata><manifest>{items}</manifest><spine>{spine}</spine></package>')
+    z.writestr('book.opf',f'<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:bookarbiter:moons</dc:identifier><dc:title>Paper Moons</dc:title><dc:language>en</dc:language></metadata><manifest>{items}</manifest><spine>{spine}</spine></package>')
 
 pdf=Canvas(str(root/'atlas.pdf'),pagesize=(420,600),invariant=1)
 pdf.setTitle("Night Atlas")
-pdf.setAuthor("Folio Editions")
+pdf.setAuthor("BookArbiter Editions")
 rng=Random(34)
 for n,(title,desc) in enumerate([
     ("Night Atlas","A pocket atlas of imaginary constellations. Follow the fine lines between the stars to find three stories in the dark."),
@@ -107,7 +107,7 @@ for n,(title,desc) in enumerate([
     cream=HexColor('#f6e3b8')
     pdf.setFillColor(ink);pdf.rect(0,0,420,600,fill=1,stroke=0)
     pdf.setFillColor(cream)
-    pdf.setFont('Helvetica-Bold',10);pdf.drawString(32,561,'F O L I O    /    E D I T I O N S')
+    pdf.setFont('Helvetica-Bold',10);pdf.drawString(32,561,'B O O K A R B I T E R    /    E D I T I O N S')
     pdf.drawRightString(388,561,'0'+str(n+1)+'   /   04')
     pdf.setFont('Times-Roman',43);pdf.drawCentredString(210,491,title)
     pdf.setStrokeColor(HexColor('#687293'))

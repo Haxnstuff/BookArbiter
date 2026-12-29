@@ -1,8 +1,8 @@
-# Folio
+# BookArbiter for Android
 
-On Android 8 or later, tap **+** to open local files. To connect a library, open **BookOrbit**, enter your server’s HTTPS address, and sign in. Opening a remote title downloads it. Progress and notes stay on your phone.
+On Android 8 or later, tap **+** to open local files. To connect a library, open **Server**, enter your server’s HTTPS address, and sign in. Opening a remote title downloads it. Progress and notes stay on your phone.
 
-Tap the percentage to enter a zoom level from 5% to 1000%, or drag the number or slider. **Aa** adjusts text. The sun controls dimming. Scanned pages support zoom but have no editable text.
+Tap the percentage to enter a zoom level from 5% to 1000%, or drag the number or slider. Swipe quickly to turn pages at the same zoom. Drag slowly to pan. **Aa** adjusts text. The sun controls dimming. Scanned pages support zoom but have no editable text.
 
 ## Build
 
@@ -14,6 +14,6 @@ node tools/vendor.cjs
 ./gradlew assembleDebug
 ```
 
-On Windows, use `gradlew.bat` or run `.\build.ps1` for a signed `Folio.apk`. The script keeps your signing key in `%USERPROFILE%\.android\Folio`. Set `FOLIO_SERVER` before building to prefill the server address.
+On Windows, use `gradlew.bat` or run `.\build.ps1` for a signed `BookArbiter.apk`. The script stores new signing keys in `%USERPROFILE%\.android\BookArbiter`. Set `BOOKARBITER_SERVER` before building to prefill the server address.
 
 Run `npm test` with Chrome installed to check the reader using a simulated Android connection.

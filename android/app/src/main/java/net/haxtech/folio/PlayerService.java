@@ -36,7 +36,7 @@ public class PlayerService extends Service {
         super.onCreate();
         getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel(CHANNEL,"Audiobooks",NotificationManager.IMPORTANCE_LOW));
-        session=new MediaSession(this,"Folio");
+        session=new MediaSession(this,getString(R.string.app_name));
         session.setCallback(new MediaSession.Callback(){
             @Override public void onPlay(){play();}
             @Override public void onPause(){pause();}

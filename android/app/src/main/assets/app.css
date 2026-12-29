@@ -269,7 +269,7 @@ header {
 .brand {
   gap: 10px;
   font:
-    600 2.08rem/1 News,
+    600 min(2.08rem, 8vw)/1 News,
     serif;
   letter-spacing: -0.046em;
   padding-top: 5px;
@@ -479,8 +479,9 @@ header {
   overflow-wrap: anywhere;
 }
 .cover em {
-  font: 700 5.3cqw DM;
-  letter-spacing: 0.19em;
+  font: 700 5cqw DM;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
 }
 .cover.photo {
   padding: 0;
@@ -739,6 +740,15 @@ nav button:first-child svg {
   padding: 0 22px 21px;
   overflow: auto;
   overscroll-behavior: contain;
+}
+.about p {
+  margin: 0 0 14px;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.about a {
+  color: var(--accent);
+  font-weight: 650;
 }
 .detail {
   gap: 18px;

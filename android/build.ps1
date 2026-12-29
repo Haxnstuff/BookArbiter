@@ -12,7 +12,11 @@ try {
     }
     node tools/vendor.cjs
     if ($LASTEXITCODE) { throw 'Could not prepare assets.' }
-    $homeDir=Join-Path $env:USERPROFILE '.android\Folio'
+    $homeDir=Join-Path $env:USERPROFILE '.android\BookArbiter'
+    $legacy=Join-Path $env:USERPROFILE '.android\Folio'
+    if (!(Test-Path $homeDir) -and (Test-Path (Join-Path $legacy 'release.p12'))) {
+        $homeDir=$legacy
+    }
     New-Item -ItemType Directory -Force -Path $homeDir | Out-Null
     $env:FOLIO_STORE=Join-Path $homeDir 'release.p12'
     $secret=Join-Path $homeDir 'signing.xml'
@@ -26,7 +30,7 @@ try {
     $key=Import-Clixml -LiteralPath $secret
     $env:FOLIO_KEY=[Net.NetworkCredential]::new('',$key).Password
     if (!(Test-Path $env:FOLIO_STORE)) {
-        & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -keystore $env:FOLIO_STORE -alias folio -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 12000 -dname 'CN=Folio Android' -storepass:env FOLIO_KEY -keypass:env FOLIO_KEY
+        & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -keystore $env:FOLIO_STORE -alias folio -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 12000 -dname 'CN=BookArbiter Android' -storepass:env FOLIO_KEY -keypass:env FOLIO_KEY
         if ($LASTEXITCODE) { throw 'Could not create the release key.' }
     }
     $flags=@(':app:assembleRelease','--console=plain')
@@ -37,7 +41,7 @@ try {
     $apk='app\build\outputs\apk\release\app-release.apk'
     & $signer.FullName verify --verbose $apk
     if ($LASTEXITCODE) { throw 'APK signature verification failed.' }
-    Copy-Item -LiteralPath $apk -Destination '.\Folio.apk' -Force
+    Copy-Item -LiteralPath $apk -Destination '.\BookArbiter.apk' -Force
 } finally {
     Remove-Item Env:FOLIO_KEY -ErrorAction SilentlyContinue
     Remove-Item Env:FOLIO_STORE -ErrorAction SilentlyContinue

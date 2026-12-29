@@ -42,7 +42,17 @@ public class MainActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setSupportZoom(false);
         view.setWebViewClient(new WebViewClient(){
-            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+                String url=r.getUrl().toString();
+                if(r.isForMainFrame() && r.hasGesture() && (url.equals("https://github.com/bookorbit/bookorbit")
+                        || url.equals("https://github.com/Haxnstuff/BookArbiter"))){
+                    try { startActivity(new Intent(Intent.ACTION_VIEW,r.getUrl())); }
+                    catch(ActivityNotFoundException e) {
+                        android.widget.Toast.makeText(MainActivity.this,"No browser available.",android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                }
+                return true;
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();
                 try {
@@ -110,7 +120,7 @@ public class MainActivity extends Activity {
                     Object r=switch(method) {
                         case "init" -> {
                             ui.post(()->{ready=true;if(pending!=null){importFile(pending);pending=null;}});
-                            yield orbit.status().put("files",new JSONArray(Arrays.asList(fileList())));
+                            yield orbit.status().put("version",BuildConfig.VERSION_NAME).put("files",new JSONArray(Arrays.asList(fileList())));
                         }
                         case "login" -> orbit.login(p);
                         case "logout" -> orbit.logout();

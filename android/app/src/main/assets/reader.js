@@ -69,7 +69,7 @@ function measure(p1, p2) {
   return Math.hypot(p1.clientX - p2.clientX, p1.clientY - p2.clientY)
 }
 function pointer(e) {
-  const [a, b] = e.touches,
+  const [a, b] = e.touches.length ? e.touches : e.changedTouches,
     r = $('#viewport').getBoundingClientRect()
   return {
     distance: b ? measure(a, b) : 0,
@@ -256,7 +256,7 @@ class Reader {
   }
   bindZoom() {
     for (const input of $$('.zoomNumber')) {
-      let typed, drag
+      let typed, drag, edited
       const field = input.parentElement
       field.onpointerdown = (e) => {
         e.preventDefault()
@@ -282,12 +282,14 @@ class Reader {
       field.onpointercancel = () => (drag = null)
       field.onclick = (e) => e.preventDefault()
       input.onfocus = () => {
+        edited = false
         input.select()
         setTimeout(() => {
-          if (document.activeElement === input) input.select()
+          if (!edited && document.activeElement === input) input.select()
         }, 60)
       }
       input.oninput = () => {
+        edited = true
         clearTimeout(typed)
         typed = setTimeout(() => {
           const value = input.value.trim().replace(',', '.')
@@ -316,7 +318,7 @@ class Reader {
           toast('Enter a percentage from 5 to 1000.')
           return
         }
-        if (+val !== round(this.p.zoom)) this.zoom(+val)
+        if ((edited && this.p.fit !== 'Custom') || +val !== round(this.p.zoom)) this.zoom(+val)
         input.value = round(this.p.zoom)
       }
     }
@@ -483,12 +485,13 @@ class Reader {
   }
   down(e) {
     if (e.target.closest('button')) return
+    if (document.activeElement?.classList.contains('zoomNumber')) document.activeElement.blur()
     const pos = pointer(e)
     this.touch = {
       ...pos,
       x0: pos.x,
       y0: pos.y,
-      at: performance.now(),
+      at: e.timeStamp,
       mult: !!pos.distance,
       dim: prefs.edgeDim && pos.x < 34 && !pos.distance,
       startDim: prefs.dim,
@@ -522,18 +525,18 @@ class Reader {
     this.touch = null
     if (t.dim) savePrefs()
     if (t.mult || window.getSelection()?.toString()) return
-    const dx = t.x - t.x0,
-      dy = t.y - t.y0,
-      w = this.area.clientWidth
-    if (
-      Math.abs(dx) > 55 &&
-      Math.abs(dy) < Math.abs(dx) / 2 &&
-      (!this.fixed || this.box?.w * (1 - this.p.trim / 50) <= w + 1)
-    ) {
+    const end = pointer(e),
+      dx = end.x - t.x0,
+      dy = end.y - t.y0,
+      w = this.area.clientWidth,
+      elapsed = e.timeStamp - t.at,
+      canPan = this.fixed && this.box?.w * (1 - this.p.trim / 50) > w + 1,
+      flick = elapsed <= 420 && Math.abs(dx) >= Math.min(w / 4, 140)
+    if (Math.abs(dx) > 55 && Math.abs(dy) < Math.abs(dx) / 2 && (!canPan || flick)) {
       this.move(dx < 0 ? 1 : -1)
       return
     }
-    if (Math.hypot(dx, dy) > 12 || performance.now() - t.at > 370) return
+    if (Math.hypot(dx, dy) > 12 || elapsed > 370) return
     if (this.tapTimer) {
       clearTimeout(this.tapTimer)
       this.tapTimer = null

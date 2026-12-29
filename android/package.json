@@ -1,7 +1,7 @@
 {
-  "name": "folio",
-  "version": "1.0.0",
-  "description": "Folio Android reader",
+  "name": "bookarbiter",
+  "version": "1.0.1",
+  "description": "BookArbiter Android reader",
   "private": true,
   "scripts": {
     "test": "node tests/reader.cjs"

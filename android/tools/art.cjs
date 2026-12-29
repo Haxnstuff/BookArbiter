@@ -1,4 +1,4 @@
-// Original vector artwork for Folio's built-in editions.
+// Original vector artwork for BookArbiter's built-in editions.
 const fs = require('node:fs')
 let seed = 951
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647

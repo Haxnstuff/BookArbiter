@@ -21,13 +21,16 @@ import {
 } from './common.js'
 import { reader } from './reader.js'
 
+const appName = document.title
+const imprint = appName + ' Editions'
 const editions = [
-  { key: 'atlas', title: 'Night Atlas', ext: 'pdf', author: 'Folio Editions' },
-  { key: 'moons', title: 'Paper Moons', ext: 'epub', author: 'Folio Editions' },
-  { key: 'light', title: 'The Last Light', ext: 'txt', author: 'Folio Editions' },
+  { key: 'atlas', title: 'Night Atlas', ext: 'pdf', author: imprint },
+  { key: 'moons', title: 'Paper Moons', ext: 'epub', author: imprint },
+  { key: 'light', title: 'The Last Light', ext: 'txt', author: imprint },
 ].map((b) => ({ ...b, sample: true }))
 let library = JSON.parse(localStorage.library || '[]')
-let account = {},
+let version,
+  account = {},
   tab = 'Library',
   filter = 'All',
   search = null,
@@ -48,8 +51,8 @@ const bytes = (n) => (n > 0 ? (n < 1e6 ? Math.ceil(n / 1024) + ' KB' : (n / 1048
 function owner() {
   return account.user ? account.server + '|' + account.user.toLowerCase() : ''
 }
-const brand = `<div class="brand">${icon('logo', 30)}Folio</div>`
-const opts = ['Library', 'Saved', 'BookOrbit', 'Settings']
+const brand = `<div class="brand">${icon('logo', 30)}${esc(appName)}</div>`
+const opts = ['Library', 'Saved', 'Server', 'Settings']
 const accents = {
   Mint: ['#9be6cf', '#075f50'],
   Sky: ['#a7ccff', '#235895'],
@@ -67,7 +70,7 @@ function theme() {
 function cover(b) {
   if (files.has(b.key + '.cover')) return `<span class="cover photo"><img src="data/${b.key}.cover" alt=""></span>`
   const name = b.sample ? b.key : 'basic tone' + (b.title.length % 5)
-  return `<span class="cover ${name}"><span>${esc(b.title)}</span>${!b.sample ? icon(audio(b) ? 'headphones' : 'book', 34) : ''}<em>${b.sample ? 'FOLIO EDITIONS' : b.ext.toUpperCase()}</em></span>`
+  return `<span class="cover ${name}"><span>${esc(b.title)}</span>${!b.sample ? icon(audio(b) ? 'headphones' : 'book', 34) : ''}<em>${b.sample ? esc(imprint.toUpperCase()) : b.ext.toUpperCase()}</em></span>`
 }
 function info(b) {
   const h = historyFor(b.key)
@@ -128,7 +131,7 @@ function shelf() {
  ${tab === 'Library' ? `<div class="filters">${['All', 'Books', 'Audio', 'Offline'].map((v) => `<button aria-pressed="${filter === v}" data-do="filter:${v}">${v === 'Audio' ? icon('headphones', 15) : v === 'Offline' ? icon('download', 15) : ''}${v}</button>`).join('')}</div>` : ''}
  <div class="shelf ${prefs.grid ? 'grid' : 'list'}">${items.map(tile).join('')}</div>
  ${items.length ? '' : `<div class="empty">${icon(tab === 'Saved' ? 'heart' : 'books', 32)}<p>${tab === 'Saved' ? 'Tap a book’s menu to save it here.' : search !== null ? 'No matches in your library.' : 'No ' + (filter === 'All' ? 'titles' : filter.toLowerCase() + ' titles') + ' yet.'}</p>${tab === 'Library' ? '<button class="primary" data-do="add">Add a title</button>' : ''}</div>`}
- ${front && !account.user && filter === 'All' ? `<div class="connect">${row('tab:BookOrbit', 'cloud', 'Connect BookOrbit', 'Bring your library to this phone')}</div>` : ''}
+ ${front && !account.user && filter === 'All' ? `<div class="connect">${row('tab:Server', 'cloud', 'Connect to server', 'Bring your library to this phone')}</div>` : ''}
  ${tab === 'Saved' ? `<h2 class="space">Bookmarks</h2>${notes.map((n) => row('jump:' + n.b.key + ':' + n.id, 'bookmark', n.b.title, n.label + (n.note ? '  ·  ' + n.note : ''))).join('') || '<p class="hint">Save a place in any book or audiobook.</p>'}` : ''}`
 }
 function server() {
@@ -170,9 +173,9 @@ function settings() {
  ${toggle('pref:restore', 'Reopen last book', prefs.restore)}
  </div>
  <h3>Library</h3><div class="panel">
- ${toggle('pref:samples', 'Folio editions', prefs.samples, 'Three built-in short reads')}
+ ${toggle('pref:samples', 'Sample books', prefs.samples, 'Three built-in short reads')}
  ${row('offline', 'download', 'Offline titles', visible().filter(available).length + ' imported or downloaded')}
- ${row('credits', 'book', 'About Folio', 'Version 1.0  ·  Android')}</div>`
+ ${row('credits', 'book', 'About ' + appName, 'Version ' + version + '  ·  Android')}</div>`
 }
 function paint(keep = false) {
   if (playingPage) return
@@ -183,7 +186,7 @@ function paint(keep = false) {
     tab === 'Library' ? btn('search', 'search', 'Search') + btn('add', 'add', 'Add books or audio', 'new') : ''
   main.innerHTML = `<div class="wrap">
  <header class="top">${search !== null ? `${btn('cancelsearch', 'back', 'Close search')}<input type="search" placeholder="Search books, authors, formats" aria-label="Search library" value="${esc(search)}" id="search">` : top + actions}</header>
- <div id="content">${tab === 'Settings' ? settings() : tab === 'BookOrbit' ? server() : shelf()}</div></div>`
+ <div id="content">${tab === 'Settings' ? settings() : tab === 'Server' ? server() : shelf()}</div></div>`
   $('nav').innerHTML = opts
     .map(
       (t, i) =>
@@ -195,7 +198,7 @@ function paint(keep = false) {
 async function sync() {
   if (syncing || !account.user) return
   syncing = true
-  if (tab === 'BookOrbit') paint()
+  if (tab === 'Server') paint()
   try {
     const current = owner(),
       next = [],
@@ -234,7 +237,7 @@ async function sync() {
     store()
     localStorage.status = 'Updated ' + new Date().toLocaleString()
     if (!next.length) toast('No supported titles found.')
-    else if (tab === 'BookOrbit') toast(next.length + ' files available')
+    else if (tab === 'Server') toast(next.length + ' files available')
     let nextIndex = 0
     const covers = async () => {
       while (nextIndex < next.length && current === owner()) {
@@ -273,7 +276,7 @@ function details(b) {
  ${row('open:' + b.key, audio(b) ? 'headphones' : 'book', audio(b) ? 'Listen' : 'Read', info(b))}
  ${row('favorite:' + b.key, 'heart', h.fav ? 'Remove from favorites' : 'Add to favorites')}
  ${row('done:' + b.key, 'check', h.done ? 'Mark unfinished' : 'Mark finished')}
- ${!available(b) ? row('download:' + b.key, 'download', 'Download for offline use') : row('remove:' + b.key, 'trash', b.sample ? 'Hide this edition' : b.owner ? 'Remove download' : 'Remove from Folio')}`,
+ ${!available(b) ? row('download:' + b.key, 'download', 'Download for offline use') : row('remove:' + b.key, 'trash', b.sample ? 'Hide this edition' : b.owner ? 'Remove download' : 'Remove from ' + appName)}`,
   )
 }
 let loadingKey = ''
@@ -493,8 +496,15 @@ async function action(command) {
       break
     case 'credits':
       sheet(
-        'Folio',
-        `<p>Built for local files and BookOrbit. Your reading preferences, notes and progress are stored on this phone.</p><p>PDF.js (Apache 2.0), fflate (MIT), DM Sans, Newsreader, Literata and Atkinson Hyperlegible (SIL Open Font License).</p><button class="secondary" data-do="licenses">Open licenses</button>`,
+        appName,
+        `<div class="about">
+        <p>Your reading preferences, notes and progress stay on this phone.</p>
+        <p><a href="https://github.com/bookorbit/bookorbit">Powered by BookOrbit</a></p>
+        <p>This is a modified version of BookOrbit and is not an official BookOrbit release. Modified December 29, 2026.</p>
+        <p>Copyright (C) 2025-2026 neon. Additional copyright is held by the respective BookOrbit contributors.</p>
+        <p>Licensed under the GNU Affero General Public License, version 3 only, with additional terms. This software is provided without warranty. You may redistribute and modify it under those terms.</p>
+        <p><a href="https://github.com/Haxnstuff/BookArbiter">BookArbiter source code</a></p>
+        <p>PDF.js (Apache 2.0), fflate (MIT), DM Sans, Newsreader, Literata and Atkinson Hyperlegible (SIL Open Font License).</p></div><button class="secondary" data-do="licenses">Open licenses</button>`,
       )
       break
     case 'licenses': {
@@ -515,7 +525,7 @@ async function action(command) {
       sheet(
         'Add to library',
         row('pick', 'phone', 'From this phone', 'PDF, EPUB, CBZ, TXT, Markdown or audio') +
-          row('tab:BookOrbit', 'cloud', account.user ? 'BookOrbit' : 'Connect BookOrbit', account.server),
+          row('tab:Server', 'cloud', account.user ? 'Server' : 'Connect to server', account.server),
       )
       break
     case 'pick':
@@ -551,7 +561,7 @@ async function action(command) {
       }
       sheet(
         'Remove local copy?',
-        `<p>${esc(b.title)} will be removed from Folio. The original file will stay where it is.</p><button class="primary wide" data-do="confirm:${id}">Remove</button>`,
+        `<p>${esc(b.title)} will be removed from ${esc(appName)}. The original file will stay where it is.</p><button class="primary wide" data-do="confirm:${id}">Remove</button>`,
       )
       break
     case 'confirm':
@@ -692,6 +702,7 @@ document.addEventListener('submit', async (e) => {
 window.addEventListener('unhandledrejection', (e) => toast(e.reason?.message || 'Something went wrong.'))
 async function start() {
   account = await native('init')
+  version = account.version
   account.files.forEach((f) => files.add(f))
   theme()
   paint()
