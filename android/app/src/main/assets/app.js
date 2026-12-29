@@ -12,6 +12,7 @@ import {
   segments,
   range,
   toggle,
+  readingGestures,
   prefs,
   savePrefs,
   historyFor,
@@ -166,8 +167,7 @@ function settings() {
  ${segments('orientation', ['System', 'Portrait', 'Landscape'], prefs.orientation || 'System')}
  ${range('step', 'Zoom button step', prefs.step, 1, 25, 1, '%')}
  ${toggle('pref:awake', 'Keep screen on', prefs.awake)}
- ${toggle('pref:taps', 'Tap edges to turn pages', prefs.taps)}
- ${toggle('pref:pinch', 'Pinch and double-tap zoom', prefs.pinch)}
+ ${readingGestures()}
  ${toggle('pref:edgeDim', 'Swipe to dim', prefs.edgeDim, 'Drag up or down along the left edge of a page')}
  ${toggle('pref:volume', 'Volume keys turn pages', prefs.volume)}
  ${toggle('pref:restore', 'Reopen last book', prefs.restore)}

@@ -10,6 +10,7 @@ import {
   range,
   segments,
   toggle,
+  readingGestures,
   clamp,
   toast,
   historyFor,
@@ -20,6 +21,7 @@ import {
 } from './common.js'
 import { readDocument } from './documents.js'
 
+const doubleTapMs = 320
 const colors = {
   Night: ['#141a1d', '#d5dedd'],
   Black: ['#000000', '#c9cecf'],
@@ -159,7 +161,8 @@ class Reader {
     }
   }
   exit() {
-    clearTimeout(this.tapTimer)
+    this.cancelTap()
+    this.touch = null
     this.save()
     dismiss()
     this.observer?.disconnect()
@@ -181,6 +184,7 @@ class Reader {
     else this.exit()
   }
   fullscreen(full) {
+    this.cancelTap()
     this.full = full
     this.root.classList.toggle('immersive', full)
     barColor(true, full)
@@ -483,20 +487,28 @@ class Reader {
     $('#veil').style.background =
       `linear-gradient(rgb(0 0 0 / ${prefs.dim / 100}),rgb(0 0 0 / ${prefs.dim / 100})),rgb(255 134 30 / ${p.warm / 320})`
   }
+  cancelTap() {
+    clearTimeout(this.pendingTap?.timer)
+    this.pendingTap = null
+  }
   down(e) {
     if (e.target.closest('button')) return
     if (document.activeElement?.classList.contains('zoomNumber')) document.activeElement.blur()
     const pos = pointer(e)
+    const first = this.pendingTap
+    this.cancelTap()
     this.touch = {
       ...pos,
       x0: pos.x,
       y0: pos.y,
       at: e.timeStamp,
+      doubleTap:
+        first && e.timeStamp - first.at <= doubleTapMs && Math.hypot(pos.x - first.x, pos.y - first.y) <= 56,
       mult: !!pos.distance,
       dim: prefs.edgeDim && pos.x < 34 && !pos.distance,
       startDim: prefs.dim,
     }
-    if (pos.distance || this.fixed || this.touch.dim) e.preventDefault()
+    if (pos.distance || this.fixed || this.touch.dim || this.touch.doubleTap) e.preventDefault()
   }
   drag(e) {
     const t = this.touch
@@ -537,21 +549,22 @@ class Reader {
       return
     }
     if (Math.hypot(dx, dy) > 12 || elapsed > 370) return
-    if (this.tapTimer) {
-      clearTimeout(this.tapTimer)
-      this.tapTimer = null
-      if (prefs.pinch) this.zoom(this.p.zoom > 150 ? 100 : this.p.zoom * 2, t)
+    if (t.doubleTap) {
+      if (prefs.doubleTapPages && (t.x < w * 0.4 || t.x > w * 0.6)) this.move(t.x < w / 2 ? -1 : 1)
+      else if (prefs.pinch) this.zoom(this.p.zoom > 150 ? 100 : this.p.zoom * 2, t)
       else this.fullscreen(!this.full)
       return
     }
-    this.tapTimer = setTimeout(() => {
-      this.tapTimer = null
+    const timer = setTimeout(() => {
+      this.pendingTap = null
       if (prefs.taps && this.doc.count > 1 && (t.x < w * 0.22 || t.x > w * 0.78))
         this.move(t.x < w * 0.22 ? -1 : 1)
       else this.fullscreen(!this.full)
-    }, 225)
+    }, doubleTapMs)
+    this.pendingTap = { x: end.x, y: end.y, at: e.timeStamp, timer }
   }
   async move(step) {
+    this.cancelTap()
     if (!this.doc) return
     if (!this.fixed) {
       const el = this.text,
@@ -584,8 +597,7 @@ class Reader {
    <div class="preset">${this.p.preset ? '<button class="secondary" data-do="scale:' + this.p.preset + '">Recall ' + fmt(this.p.preset) + '</button>' : ''}<button class="secondary" data-do="preset">Save zoom preset</button></div>
    ${this.fixed ? range('trim', 'Trim margins', this.p.trim, 0, 18, 1, '%') + row('rotate', 'rotate', 'Rotate clockwise', this.p.rotation + '°') : ''}
    ${toggle('pref:volume', 'Turn pages with volume keys', prefs.volume)}
-   ${toggle('pref:taps', 'Tap edges to turn pages', prefs.taps)}
-   ${toggle('pref:pinch', 'Pinch and double-tap zoom', prefs.pinch)}
+   ${readingGestures()}
    ${row('resetView', 'refresh', 'Reset view')}`,
       'live',
     )
@@ -754,6 +766,7 @@ class Reader {
     mark.scrollIntoView({ block: 'center' })
   }
   async action(a, id, v) {
+    this.cancelTap()
     if (a === 'exit') {
       this.exit()
       return

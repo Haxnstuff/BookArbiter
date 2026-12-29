@@ -2,7 +2,9 @@
 
 On Android 8 or later, tap **+** to open local files. To connect a library, open **Server**, enter your server’s HTTPS address, and sign in. Opening a remote title downloads it. Progress and notes stay on your phone.
 
-Tap the percentage to enter a zoom level from 5% to 1000%, or drag the number or slider. Swipe quickly to turn pages at the same zoom. Drag slowly to pan. **Aa** adjusts text. The sun controls dimming. Scanned pages support zoom but have no editable text.
+Double-tap the right side to go forward, the left side to go back, or the center to zoom. A quick swipe turns the page. A slow drag pans. Page turns keep your chosen zoom.
+
+Tap the percentage to enter a zoom level from 5% to 1000%, or drag the number or slider. **Aa** adjusts text. The sun controls dimming. Scanned pages support zoom but have no editable text.
 
 ## Build
 

@@ -33,11 +33,13 @@ async function test() {
     })
   })
   await page.addInitScript(() => {
+    window.audioActions = []
     window.FolioAndroid = {
       call(id, method, args) {
         const p = JSON.parse(args)
         let value = {}
-        if (method === 'init') value = { files: [], user: '', server: '', version: '1.0.1' }
+        if (method === 'init') value = { files: [], user: '', server: '', version: '1.0.2' }
+        if (method === 'audio') window.audioActions.push(p.action)
         if (method === 'login') value = { server: p.server, user: p.user }
         if (method === 'list')
           value = {
@@ -93,6 +95,17 @@ async function test() {
     await touch('touchEnd', [], start + duration)
     await page.waitForSelector('#stage canvas')
   }
+  const doubleTap = async (x) => {
+    await page.touchscreen.tap(x, 300)
+    await page.touchscreen.tap(x + 3, 304)
+  }
+  const turnByTap = async (x, expected) => {
+    const zoom = await z.inputValue()
+    await doubleTap(x)
+    await page.waitForTimeout(380)
+    assert.equal(await page.innerText('#page'), expected + ' / 4')
+    assert.equal(await z.inputValue(), zoom)
+  }
   try {
     await page.goto('https://folio.invalid/index.html')
     await page.waitForSelector('.hero')
@@ -104,6 +117,32 @@ async function test() {
     await snap('pdf')
     await setZoom(137.5)
     assert.equal(await z.inputValue(), '137.5')
+    await turnByTap(350, 2)
+    await turnByTap(285, 3)
+    await turnByTap(115, 2)
+    await turnByTap(45, 1)
+    await turnByTap(45, 1)
+    await doubleTap(196)
+    assert.equal(await z.inputValue(), '275')
+    await setZoom(137.5)
+    await click('zoom')
+    await click('pref:taps')
+    await click('dismiss')
+    await turnByTap(350, 2)
+    await click('zoom')
+    await click('pref:taps')
+    await click('pref:doubleTapPages')
+    await click('dismiss')
+    await doubleTap(350)
+    assert.equal(await z.inputValue(), '275')
+    assert.equal(await page.innerText('#page'), '2 / 4')
+    await setZoom(137.5)
+    await click('zoom')
+    await click('pref:doubleTapPages')
+    await click('dismiss')
+    await page.touchscreen.tap(45, 300)
+    await page.waitForFunction(() => document.querySelector('#page').textContent === '1 / 4')
+    await page.waitForSelector('#stage canvas')
     const zoomedWidth = await page.locator('#stage').evaluate((el) => el.clientWidth)
     const beforePan = await page.locator('#stage').boundingBox()
     await swipe(310, 80, 0.65)
@@ -164,6 +203,11 @@ async function test() {
     await click('open:moons')
     await page.waitForSelector('#prose h1')
     await snap('epub')
+    await doubleTap(286)
+    await page.waitForFunction(() => document.querySelector('#prose').scrollTop > 0)
+    await doubleTap(110)
+    await page.waitForFunction(() => document.querySelector('#prose').scrollTop === 0)
+    assert.equal(await z.inputValue(), '100')
     await click('text')
     await click('font:Atkinson')
     await snap('type')
@@ -256,6 +300,7 @@ async function test() {
       await click('exit')
     }
     await click('tab:Settings')
+    assert.equal(await page.getAttribute('[data-do="pref:doubleTapPages"]', 'aria-checked'), 'true')
     await snap('settings')
     assert.match(await page.innerText('[data-do="credits"]'), /About BookArbiter/)
     await click('credits')
@@ -275,6 +320,12 @@ async function test() {
     assert.equal(await page.locator('.tile').count(), 1)
     await page.locator('.tile .open').click()
     await page.waitForSelector('.audio')
+    const audioActions = await page.evaluate(() => window.audioActions.slice())
+    await doubleTap(310)
+    await doubleTap(80)
+    await page.waitForTimeout(380)
+    assert.deepEqual(await page.evaluate(() => window.audioActions), audioActions)
+    assert(await page.locator('.audio').isVisible())
     await click('speed')
     await click('rate:1.25')
     await click('sleep')
@@ -305,7 +356,7 @@ async function test() {
     }
     assert.deepEqual(errors, [])
     console.log(
-      'PASS library, PDF, text, EPUB, zoom, marks, reflow, preferences, search, mock server, responsive sizes',
+      'PASS library, PDF, text, EPUB, zoom, page taps, audiobook controls, marks, reflow, preferences, search, mock server, responsive sizes',
     )
   } catch (e) {
     await snap('failure')

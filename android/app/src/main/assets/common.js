@@ -64,6 +64,7 @@ export const defaultPrefs = {
   awake: true,
   volume: false,
   taps: true,
+  doubleTapPages: true,
   restore: false,
   ui: 100,
   dim: 0,
@@ -131,6 +132,23 @@ export function dismiss() {
 }
 export const toggle = (id, label, on, help = '') =>
   `<button role="switch" aria-checked="${!!on}" data-do="${id}" class="switch"><span>${label}${help ? `<small>${help}</small>` : ''}</span><i></i></button>`
+export function readingGestures() {
+  return [
+    toggle('pref:taps', 'Single-tap edges to turn pages', prefs.taps),
+    toggle(
+      'pref:doubleTapPages',
+      'Double-tap sides to turn pages',
+      prefs.doubleTapPages,
+      'Left goes back, right goes forward',
+    ),
+    toggle(
+      'pref:pinch',
+      'Pinch to zoom',
+      prefs.pinch,
+      prefs.doubleTapPages ? 'Or double-tap the center' : 'Or double-tap anywhere',
+    ),
+  ].join('')
+}
 export function segments(id, options, current) {
   return `<div class="segments">${options.map((v) => `<button data-do="${id}:${v}" aria-pressed="${v === current}">${v}</button>`).join('')}</div>`
 }
