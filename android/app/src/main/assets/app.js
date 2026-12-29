@@ -1,5 +1,6 @@
 import {
   $,
+  $$,
   esc,
   icon,
   btn,
@@ -14,6 +15,7 @@ import {
   toggle,
   readingGestures,
   prefs,
+  defaultPrefs,
   savePrefs,
   historyFor,
   remember,
@@ -21,6 +23,23 @@ import {
   barColor,
 } from './common.js'
 import { reader } from './reader.js'
+import {
+  BUILT_IN_ACCENTS,
+  UI_FONTS,
+  UI_FONT_LABELS,
+  HEADING_FONTS,
+  LAUNCHER_ICONS,
+  hexNormalize,
+  bestTextOn,
+  contrastRatio,
+  isLightColor,
+  deriveThemeFromBase,
+  getAllThemes,
+  getAllPalettes,
+  resolveTheme,
+  applyTheme,
+  previewLogoSvg,
+} from './themes.js'
 
 const appName = document.title
 const imprint = appName + ' Editions'
@@ -38,7 +57,12 @@ let version,
   syncing = false,
   sound = {},
   playingPage = false
-let lastScroll = 0
+let lastScroll = 0,
+  canPinIcon = false,
+  currentSheet = '',
+  themeDraft = null,
+  paletteDraft = null,
+  accentDraft = '#9be6cf'
 const files = new Set(),
   pending = new Map()
 const audio = (b) => /^(mp3|m4a|m4b|ogg|opus|flac|wav|aac)$/.test(b.ext)
@@ -52,20 +76,35 @@ const bytes = (n) => (n > 0 ? (n < 1e6 ? Math.ceil(n / 1024) + ' KB' : (n / 1048
 function owner() {
   return account.user ? account.server + '|' + account.user.toLowerCase() : ''
 }
-const brand = `<div class="brand">${icon('logo', 30)}${esc(appName)}</div>`
-const opts = ['Library', 'Saved', 'Server', 'Settings']
-const accents = {
-  Mint: ['#9be6cf', '#075f50'],
-  Sky: ['#a7ccff', '#235895'],
-  Lilac: ['#c8b5ff', '#624197'],
-  Rose: ['#ffb1bd', '#94364e'],
-  Peach: ['#ffbe96', '#903e17'],
+const hasCustomIcon = () => !!(prefs.customIcon && files.has('custom_icon.png'))
+const launcherDef = () => LAUNCHER_ICONS.find((x) => x.id === prefs.launcherIcon) || LAUNCHER_ICONS[0]
+function iconPreviewMarkup(size = 36, cls = 'iconMini') {
+  const shape = 'shape-' + (prefs.customIconShape || 'rounded')
+  if (hasCustomIcon()) {
+    const src = `data/custom_icon.png?v=${prefs.customIconVersion || 0}`
+    return `<span class="${cls} ${shape}" style="background:${esc(prefs.customIconBg || '#122825')}"><img src="${src}" alt="" style="object-fit:${esc(prefs.customIconFit || 'cover')}"></span>`
+  }
+  return `<span class="${cls} ${shape}" style="background:${launcherDef().bg};border-color:transparent">${previewLogoSvg(launcherDef(), size)}</span>`
 }
+function brandMarkup() {
+  if (hasCustomIcon() && prefs.customIconHeader) {
+    const shape = 'shape-' + (prefs.customIconShape || 'rounded')
+    const src = `data/custom_icon.png?v=${prefs.customIconVersion || 0}`
+    return `<div class="brand"><img class="brandIcon ${shape}" src="${src}" alt="" style="object-fit:${esc(prefs.customIconFit || 'cover')};background:${esc(prefs.customIconBg || '#122825')}">${esc(appName)}</div>`
+  }
+  if (prefs.launcherIcon && prefs.launcherIcon !== 'default') {
+    return `<div class="brand"><span class="brandBadge">${previewLogoSvg(launcherDef(), 32)}</span>${esc(appName)}</div>`
+  }
+  return `<div class="brand">${icon('logo', 30)}${esc(appName)}</div>`
+}
+const opts = ['Library', 'Saved', 'Server', 'Settings']
+const QUICK_ACCENTS = [
+  '#9be6cf', '#34d399', '#10b981', '#075f50', '#67e8f9', '#38bdf8', '#60a5fa', '#3b82f6',
+  '#818cf8', '#a78bfa', '#c8b5ff', '#e879f9', '#f472b6', '#fb7185', '#f87171', '#ef4444',
+  '#fb923c', '#ffbe96', '#fbbf24', '#facc15', '#a3e635', '#84cc16', '#e5e7eb', '#94a3b8',
+]
 function theme() {
-  const doc = document.documentElement
-  doc.dataset.theme = prefs.theme
-  doc.style.setProperty('--accent', accents[prefs.accent][['Cloud', 'Linen'].includes(prefs.theme) ? 1 : 0])
-  doc.style.fontSize = prefs.ui + '%'
+  applyTheme(prefs)
   barColor()
 }
 function cover(b) {
@@ -153,14 +192,43 @@ function server() {
  <p class="hint" id="syncResult">${esc(account.user ? localStorage.status || '' : '')}</p>`
 }
 function settings() {
+  const resolved = resolveTheme(prefs)
+  const themes = getAllThemes(prefs)
+  const palettes = getAllPalettes(prefs)
+  const activePalette = prefs.palette ? palettes.find((p) => p.id === prefs.palette) : null
+  const customCount = (prefs.customThemes || []).length
+  const dots = `<span class="rowTail"><span class="miniDots"><b style="background:${resolved.bg}"></b><b style="background:${resolved.surface}"></b><b style="background:${resolved.fg}"></b><b style="background:${resolved.accent}"></b></span>${icon('right', 18)}</span>`
+  const iconSub = hasCustomIcon()
+    ? 'Custom image'
+    : prefs.launcherIcon && prefs.launcherIcon !== 'default'
+      ? launcherDef().name + ' style'
+      : 'Default icon'
+  const activeThemeEntry = themes.find((t) => t.id === prefs.theme)
+  const lockedAccent =
+    prefs.paletteAccentLocked !== false &&
+    (!!activePalette || !!(activeThemeEntry && activeThemeEntry.custom && activeThemeEntry.useThemeAccent))
+  const accentSelected = (name) => !lockedAccent && prefs.accent === name
   return `<h3>Appearance</h3><div class="panel">
- <div class="themes">${['Ink', 'OLED', 'Linen', 'Cloud'].map((t) => `<button data-do="theme:${t}" aria-pressed="${prefs.theme === t}"><i data-theme="${t}">Aa</i>${t}</button>`).join('')}</div>
- <label class="caption">Accent</label><div class="accents">${Object.entries(accents)
-   .map(
-     ([t, c]) =>
-       `<button data-do="accent:${t}" aria-label="${t}" aria-pressed="${prefs.accent === t}" style="--chip:${c[0]}"><i>${prefs.accent === t ? icon('check') : ''}</i></button>`,
-   )
+ <div class="sectionHead"><label class="caption">Themes (${themes.length})</label><div>${customCount ? `<button class="textBtn" data-do="manageThemes">Manage</button> ` : ''}<button class="textBtn" data-do="customTheme">${icon('add', 14)}Custom</button></div></div>
+ <div class="themes">${themes
+   .map((t) => {
+     const pressed = !activePalette && prefs.theme === t.id
+     const dotAccent = t.accent || resolved.accent
+     return `<button data-do="theme:${esc(t.id)}" aria-pressed="${pressed}"><i style="--t-bg:${t.bg};--t-fg:${t.fg};--t-line:${t.line};--t-accent:${dotAccent}">Aa</i><span>${esc(t.name)}</span></button>`
+   })
    .join('')}</div>
+ <div class="sectionHead"><label class="caption">Accent color</label><span class="caption">${esc(resolved.accent.toUpperCase())}</span></div>
+ <div class="accents">${Object.entries(BUILT_IN_ACCENTS)
+   .map(([name, pair]) => {
+     const swatch = pair[resolved.light ? 1 : 0]
+     const on = bestTextOn(swatch)
+     const pressed = accentSelected(name)
+     return `<button data-do="accent:${name}" aria-label="${name}" aria-pressed="${pressed}" style="--chip:${swatch};--chip-on:${on}"><i>${pressed ? icon('check', 16) : ''}</i></button>`
+   })
+   .join('')}<button class="rainbow" data-do="customAccent" aria-label="Custom accent color" aria-pressed="${accentSelected('Custom')}"><i>${accentSelected('Custom') ? icon('check', 16) : icon('add', 16)}</i></button></div>
+ ${row('palettes', 'palette', 'Color palettes', activePalette ? activePalette.name : '12 presets & custom palettes', dots)}
+ ${row('themeStyle', 'adjust', 'Custom theme options', `${UI_FONT_LABELS[prefs.uiFont] || 'DM Sans'} · ${prefs.corners} · ${prefs.cardStyle}`)}
+ <button data-do="appIcon" class="row">${iconPreviewMarkup(34)}<span>App icon<small>${esc(iconSub)}</small></span>${icon('right', 18)}</button>
  ${range('ui', 'Interface size', prefs.ui, 90, 125, 5, '%')}</div>
  <h3>Reading</h3><div class="panel">
  <label class="caption">Reader orientation</label>
@@ -181,7 +249,7 @@ function paint(keep = false) {
   if (playingPage) return
   const main = $('main'),
     y = keep ? main.scrollTop : 0
-  const top = tab === 'Library' ? brand : `<h1>${tab}</h1>`
+  const top = tab === 'Library' ? brandMarkup() : `<h1>${tab}</h1>`
   const actions =
     tab === 'Library' ? btn('search', 'search', 'Search') + btn('add', 'add', 'Add books or audio', 'new') : ''
   main.innerHTML = `<div class="wrap">
@@ -394,6 +462,534 @@ async function poll() {
     setTimeout(poll, playingPage ? 450 : 1200)
   }
 }
+function closeSheet() {
+  currentSheet = ''
+  dismiss()
+}
+function colorRowMarkup(prefix, key, labelText, value, extra = '') {
+  const hex = hexNormalize(value, '#101416')
+  return `<div class="colorRow">
+    <label for="${prefix}_${key}">${labelText}${extra}</label>
+    <input id="${prefix}_${key}" type="color" class="colorPick" data-studio-color="${prefix}:${key}" value="${hex}">
+    <input type="text" class="hexInput" aria-label="${esc(labelText)} hex" data-studio-hex="${prefix}:${key}" value="${hex}" maxlength="7" spellcheck="false">
+  </div>`
+}
+function studioPreviewHtml(d, withPaper = false) {
+  const on = bestTextOn(d.accent)
+  const heroFg = isLightColor(d.heroA) ? '#131b1f' : '#ffffff'
+  const vars = `--p-bg:${d.bg};--p-sheet:${d.sheet};--p-line:${d.line};--p-fg:${d.fg};--p-sub:${d.sub};--p-accent:${d.accent};--p-on:${on};--p-hero-a:${d.heroA};--p-hero-b:${d.heroB};--p-hero-fg:${heroFg};--p-paper-bg:${d.paperBg || d.bg};--p-paper-fg:${d.paperFg || d.fg}`
+  return `<div class="studioPreview" id="studioPreview" style="${vars}">
+    <div class="studioBar"><span class="studioTitle">${esc(appName)}</span><span class="studioBadge">Active</span></div>
+    <div class="studioCard"><div><b>Sample card</b><small>Secondary caption text</small></div><span class="studioBadge">Read</span></div>
+    <div class="studioHero"><span>Featured banner</span><span>Continue</span></div>
+    ${withPaper ? `<div class="studioPaper">Reader preview: the lamp burned steady against the salt window.</div>` : ''}
+  </div>`
+}
+function updateStudioPreview(prefix, d) {
+  const box = $('#studioPreview')
+  if (box) {
+    box.style.setProperty('--p-bg', d.bg)
+    box.style.setProperty('--p-sheet', d.sheet)
+    box.style.setProperty('--p-line', d.line)
+    box.style.setProperty('--p-fg', d.fg)
+    box.style.setProperty('--p-sub', d.sub)
+    box.style.setProperty('--p-accent', d.accent)
+    box.style.setProperty('--p-on', bestTextOn(d.accent))
+    box.style.setProperty('--p-hero-a', d.heroA)
+    box.style.setProperty('--p-hero-b', d.heroB)
+    box.style.setProperty('--p-hero-fg', isLightColor(d.heroA) ? '#131b1f' : '#ffffff')
+    if (d.paperBg) box.style.setProperty('--p-paper-bg', d.paperBg)
+    if (d.paperFg) box.style.setProperty('--p-paper-fg', d.paperFg)
+  }
+  const badge = $(`#${prefix}Contrast`)
+  if (badge) {
+    const ratio = contrastRatio(d.bg, d.fg)
+    badge.textContent = ratio.toFixed(1) + ':1'
+    badge.classList.toggle('warn', ratio < 4.5)
+  }
+  const pBadge = $(`#${prefix}PaperContrast`)
+  if (pBadge && d.paperBg && d.paperFg) {
+    const ratio = contrastRatio(d.paperBg, d.paperFg)
+    pBadge.textContent = ratio.toFixed(1) + ':1'
+    pBadge.classList.toggle('warn', ratio < 4.5)
+  }
+}
+function bindStudioInputs(prefix, draft, onChange) {
+  for (const el of $$(`[data-studio-color^="${prefix}:"]`)) {
+    el.oninput = () => {
+      const key = el.dataset.studioColor.split(':')[1]
+      const hex = hexNormalize(el.value, draft[key])
+      draft[key] = hex
+      const hexEl = $(`[data-studio-hex="${prefix}:${key}"]`)
+      if (hexEl) hexEl.value = hex
+      onChange()
+    }
+  }
+  for (const el of $$(`[data-studio-hex^="${prefix}:"]`)) {
+    el.oninput = () => {
+      const key = el.dataset.studioHex.split(':')[1]
+      const v = el.value.trim()
+      if (/^#?[0-9a-fA-F]{6}$/.test(v)) {
+        const hex = hexNormalize(v, draft[key])
+        draft[key] = hex
+        const pickEl = $(`[data-studio-color="${prefix}:${key}"]`)
+        if (pickEl) pickEl.value = hex
+        onChange()
+      }
+    }
+    el.onblur = () => {
+      const key = el.dataset.studioHex.split(':')[1]
+      el.value = hexNormalize(draft[key], '#101416')
+    }
+  }
+}
+function customThemeSheet(editId = '') {
+  currentSheet = 'customTheme'
+  const existing = editId ? (prefs.customThemes || []).find((t) => t.id === editId) : null
+  const base = existing || resolveTheme(prefs)
+  if (!themeDraft || themeDraft._editId !== editId) {
+    themeDraft = {
+      _editId: editId,
+      id: existing ? existing.id : '',
+      name: existing ? existing.name : '',
+      bg: base.bg,
+      sheet: base.sheet,
+      surface: base.surface,
+      line: base.line,
+      fg: base.fg,
+      sub: base.sub,
+      heroA: base.heroA,
+      heroB: base.heroB,
+      accent: base.accent || resolveTheme(prefs).accent,
+      useThemeAccent: existing ? !!existing.useThemeAccent : false,
+    }
+  }
+  const d = themeDraft
+  const ratio = contrastRatio(d.bg, d.fg)
+  sheet(
+    existing ? 'Edit custom theme' : 'Custom theme',
+    `${studioPreviewHtml(d, false)}
+    <form id="customThemeForm">
+      <label>Theme name<input id="ctName" value="${esc(d.name)}" placeholder="e.g. Velvet Study" maxlength="32" autocomplete="off"></label>
+      <div class="btnRow">
+        <button type="button" class="secondary" data-do="ctAuto">Auto-balance</button>
+        <button type="button" class="secondary" data-do="ctFromCurrent">Copy current</button>
+      </div>
+      ${colorRowMarkup('ct', 'bg', 'Background', d.bg)}
+      ${colorRowMarkup('ct', 'sheet', 'Cards & sheets', d.sheet)}
+      ${colorRowMarkup('ct', 'surface', 'Controls & inputs', d.surface)}
+      ${colorRowMarkup('ct', 'line', 'Borders & dividers', d.line)}
+      ${colorRowMarkup('ct', 'fg', 'Primary text', d.fg, `<span class="contrastTag ${ratio < 4.5 ? 'warn' : ''}" id="ctContrast">${ratio.toFixed(1)}:1</span>`)}
+      ${colorRowMarkup('ct', 'sub', 'Secondary text', d.sub)}
+      ${colorRowMarkup('ct', 'heroA', 'Banner gradient start', d.heroA)}
+      ${colorRowMarkup('ct', 'heroB', 'Banner gradient end', d.heroB)}
+      ${toggle('ctToggleAccent', 'Bind custom accent to theme', d.useThemeAccent, 'Overrides the accent picker when this theme is active')}
+      ${d.useThemeAccent ? colorRowMarkup('ct', 'accent', 'Theme accent', d.accent) : ''}
+      <div class="btnRow">
+        <button type="submit" class="primary wide">${existing ? 'Save theme changes' : 'Save & apply theme'}</button>
+        ${existing ? `<button type="button" class="secondary" data-do="deleteTheme:${esc(existing.id)}">Delete theme</button>` : ''}
+      </div>
+    </form>`,
+  )
+  $('#ctName').oninput = (e) => (themeDraft.name = e.target.value)
+  bindStudioInputs('ct', themeDraft, () => updateStudioPreview('ct', themeDraft))
+  $('#customThemeForm').onsubmit = (e) => {
+    e.preventDefault()
+    const list = prefs.customThemes || []
+    const id = themeDraft.id || 'ct_' + Date.now()
+    const name = (themeDraft.name || '').trim() || 'Custom ' + (list.length + 1)
+    const entry = {
+      id,
+      name,
+      bg: hexNormalize(themeDraft.bg),
+      sheet: hexNormalize(themeDraft.sheet),
+      surface: hexNormalize(themeDraft.surface),
+      line: hexNormalize(themeDraft.line),
+      fg: hexNormalize(themeDraft.fg),
+      sub: hexNormalize(themeDraft.sub),
+      heroA: hexNormalize(themeDraft.heroA),
+      heroB: hexNormalize(themeDraft.heroB),
+      accent: hexNormalize(themeDraft.accent, '#9be6cf'),
+      useThemeAccent: !!themeDraft.useThemeAccent,
+      light: isLightColor(themeDraft.bg),
+    }
+    const idx = list.findIndex((t) => t.id === id)
+    if (idx >= 0) list[idx] = entry
+    else list.push(entry)
+    prefs.customThemes = list
+    prefs.theme = id
+    prefs.palette = ''
+    prefs.paletteAccentLocked = !!entry.useThemeAccent
+    savePrefs()
+    theme()
+    themeDraft = null
+    closeSheet()
+    paint(true)
+    toast('Saved theme ' + name)
+  }
+}
+function manageThemesSheet() {
+  currentSheet = 'manageThemes'
+  const custom = prefs.customThemes || []
+  sheet(
+    'Custom themes',
+    `<div class="btnRow"><button class="primary wide" data-do="customTheme">${icon('add', 18)}Create custom theme</button></div>
+    ${
+      custom.length
+        ? `<div class="paletteList">${custom
+            .map((t) => {
+              const active = !prefs.palette && prefs.theme === t.id
+              return `<div class="paletteCard ${active ? 'active' : ''}">
+                <button class="paletteMain" data-do="theme:${esc(t.id)}">
+                  <b>${esc(t.name)}</b>
+                  <span class="swatchStrip"><i style="background:${t.bg}"></i><i style="background:${t.sheet}"></i><i style="background:${t.surface}"></i><i style="background:${t.fg}"></i><i style="background:${t.accent || '#9be6cf'}"></i></span>
+                </button>
+                <div class="paletteActs">
+                  ${btn('editTheme:' + t.id, 'note', 'Edit ' + t.name, '', 18)}
+                  ${btn('dupTheme:' + t.id, 'copy', 'Duplicate ' + t.name, '', 18)}
+                  ${btn('deleteTheme:' + t.id, 'trash', 'Delete ' + t.name, '', 18)}
+                </div>
+              </div>`
+            })
+            .join('')}</div>`
+        : '<p>No custom themes yet. Build one with your own surfaces, text, and banner colors.</p>'
+    }`,
+  )
+}
+function palettesSheet() {
+  currentSheet = 'palettes'
+  const allPalettes = getAllPalettes(prefs)
+  const custom = allPalettes.filter((p) => p.custom)
+  const builtIn = allPalettes.filter((p) => !p.custom)
+  const card = (p) => {
+    const active = prefs.palette === p.id
+    return `<div class="paletteCard ${active ? 'active' : ''}">
+      <button class="paletteMain" data-do="applyPalette:${esc(p.id)}">
+        <b>${esc(p.name)}</b>
+        ${p.desc ? `<small>${esc(p.desc)}</small>` : ''}
+        <span class="swatchStrip"><i style="background:${p.bg}"></i><i style="background:${p.sheet}"></i><i style="background:${p.heroA}"></i><i style="background:${p.fg}"></i><i style="background:${p.accent}"></i></span>
+      </button>
+      <div class="paletteActs">
+        ${active ? icon('check', 18) : ''}
+        ${p.custom ? btn('editPalette:' + p.id, 'note', 'Edit ' + p.name, '', 18) + btn('deletePalette:' + p.id, 'trash', 'Delete ' + p.name, '', 18) : btn('clonePalette:' + p.id, 'copy', 'Customize copy of ' + p.name, '', 18)}
+      </div>
+    </div>`
+  }
+  sheet(
+    'Color palettes',
+    `<div class="btnRow">
+      <button class="primary" data-do="newPalette">${icon('add', 18)}New palette</button>
+      <button class="secondary" data-do="saveCurrentPalette">Save current</button>
+    </div>
+    ${custom.length ? `<div class="caption">Your palettes</div><div class="paletteList">${custom.map(card).join('')}</div>` : ''}
+    <div class="caption">Curated palettes</div>
+    <div class="paletteList">${builtIn.map(card).join('')}</div>
+    <div class="btnRow">
+      <button class="secondary" data-do="importExportPalette">Import / Export JSON</button>
+    </div>`,
+  )
+}
+function customPaletteSheet(editId = '', seed = null) {
+  currentSheet = 'customPalette'
+  const existing = editId ? (prefs.customPalettes || []).find((p) => p.id === editId) : null
+  const base = existing || seed || resolveTheme(prefs)
+  if (!paletteDraft || paletteDraft._key !== (editId || (seed ? 'seed:' + seed.id : 'new'))) {
+    paletteDraft = {
+      _key: editId || (seed ? 'seed:' + seed.id : 'new'),
+      id: existing ? existing.id : '',
+      name: existing ? existing.name : seed ? seed.name + ' Copy' : '',
+      bg: base.bg,
+      sheet: base.sheet,
+      surface: base.surface,
+      line: base.line,
+      fg: base.fg,
+      sub: base.sub,
+      accent: base.accent,
+      heroA: base.heroA,
+      heroB: base.heroB,
+      paperBg: base.paperBg || base.bg,
+      paperFg: base.paperFg || base.fg,
+    }
+  }
+  const d = paletteDraft
+  const ratio = contrastRatio(d.bg, d.fg)
+  const pRatio = contrastRatio(d.paperBg, d.paperFg)
+  sheet(
+    existing ? 'Edit color palette' : 'Custom color palette',
+    `${studioPreviewHtml(d, true)}
+    <form id="customPaletteForm">
+      <label>Palette name<input id="cpName" value="${esc(d.name)}" placeholder="e.g. Copper Dusk" maxlength="32" autocomplete="off"></label>
+      <div class="btnRow">
+        <button type="button" class="secondary" data-do="cpAuto">Auto-balance from background & accent</button>
+      </div>
+      ${colorRowMarkup('cp', 'bg', 'Background', d.bg)}
+      ${colorRowMarkup('cp', 'sheet', 'Cards & sheets', d.sheet)}
+      ${colorRowMarkup('cp', 'surface', 'Controls & inputs', d.surface)}
+      ${colorRowMarkup('cp', 'line', 'Borders & dividers', d.line)}
+      ${colorRowMarkup('cp', 'fg', 'Primary text', d.fg, `<span class="contrastTag ${ratio < 4.5 ? 'warn' : ''}" id="cpContrast">${ratio.toFixed(1)}:1</span>`)}
+      ${colorRowMarkup('cp', 'sub', 'Secondary text', d.sub)}
+      ${colorRowMarkup('cp', 'accent', 'Accent color', d.accent)}
+      ${colorRowMarkup('cp', 'heroA', 'Banner start', d.heroA)}
+      ${colorRowMarkup('cp', 'heroB', 'Banner end', d.heroB)}
+      ${colorRowMarkup('cp', 'paperBg', 'Reader page background', d.paperBg)}
+      ${colorRowMarkup('cp', 'paperFg', 'Reader page text', d.paperFg, `<span class="contrastTag ${pRatio < 4.5 ? 'warn' : ''}" id="cpPaperContrast">${pRatio.toFixed(1)}:1</span>`)}
+      <div class="btnRow">
+        <button type="submit" class="primary wide">${existing ? 'Save palette changes' : 'Save & apply palette'}</button>
+        ${existing ? `<button type="button" class="secondary" data-do="deletePalette:${esc(existing.id)}">Delete palette</button>` : ''}
+      </div>
+    </form>`,
+  )
+  $('#cpName').oninput = (e) => (paletteDraft.name = e.target.value)
+  bindStudioInputs('cp', paletteDraft, () => updateStudioPreview('cp', paletteDraft))
+  $('#customPaletteForm').onsubmit = (e) => {
+    e.preventDefault()
+    const list = prefs.customPalettes || []
+    const id = paletteDraft.id || 'cp_' + Date.now()
+    const name = (paletteDraft.name || '').trim() || 'Palette ' + (list.length + 1)
+    const entry = {
+      id,
+      name,
+      bg: hexNormalize(paletteDraft.bg),
+      sheet: hexNormalize(paletteDraft.sheet),
+      surface: hexNormalize(paletteDraft.surface),
+      line: hexNormalize(paletteDraft.line),
+      fg: hexNormalize(paletteDraft.fg),
+      sub: hexNormalize(paletteDraft.sub),
+      accent: hexNormalize(paletteDraft.accent, '#9be6cf'),
+      heroA: hexNormalize(paletteDraft.heroA),
+      heroB: hexNormalize(paletteDraft.heroB),
+      paperBg: hexNormalize(paletteDraft.paperBg),
+      paperFg: hexNormalize(paletteDraft.paperFg),
+      light: isLightColor(paletteDraft.bg),
+    }
+    const idx = list.findIndex((p) => p.id === id)
+    if (idx >= 0) list[idx] = entry
+    else list.push(entry)
+    prefs.customPalettes = list
+    prefs.palette = id
+    prefs.paletteAccentLocked = true
+    savePrefs()
+    theme()
+    paletteDraft = null
+    closeSheet()
+    paint(true)
+    toast('Saved palette ' + name)
+  }
+}
+function importExportPaletteSheet() {
+  currentSheet = 'importExport'
+  const resolved = resolveTheme(prefs)
+  const payload = JSON.stringify(
+    {
+      name: resolved.name + ' Export',
+      bg: resolved.bg,
+      sheet: resolved.sheet,
+      surface: resolved.surface,
+      line: resolved.line,
+      fg: resolved.fg,
+      sub: resolved.sub,
+      accent: resolved.accent,
+      heroA: resolved.heroA,
+      heroB: resolved.heroB,
+      paperBg: resolved.paperBg,
+      paperFg: resolved.paperFg,
+    },
+    null,
+    2,
+  )
+  sheet(
+    'Import or export palette',
+    `<p>Copy this JSON to share or back up your active palette, or paste a palette JSON below to import it.</p>
+    <form id="jsonPaletteForm">
+      <textarea id="paletteJson" class="jsonBox" aria-label="Palette JSON">${esc(payload)}</textarea>
+      <div class="btnRow">
+        <button type="button" class="secondary" data-do="copyPaletteJson">Copy JSON</button>
+        <button type="submit" class="primary">Import as custom palette</button>
+      </div>
+    </form>`,
+  )
+  $('#jsonPaletteForm').onsubmit = (e) => {
+    e.preventDefault()
+    try {
+      const parsed = JSON.parse($('#paletteJson').value)
+      if (!parsed || typeof parsed !== 'object' || !parsed.bg || !parsed.fg) {
+        throw Error('Palette JSON needs at least bg and fg hex colors.')
+      }
+      const derived = deriveThemeFromBase(parsed.bg, parsed.accent || '#9be6cf')
+      const list = prefs.customPalettes || []
+      const id = 'cp_' + Date.now()
+      const name = String(parsed.name || 'Imported Palette').trim().slice(0, 32) || 'Imported Palette'
+      const entry = {
+        id,
+        name,
+        bg: hexNormalize(parsed.bg, derived.bg),
+        sheet: hexNormalize(parsed.sheet, derived.sheet),
+        surface: hexNormalize(parsed.surface, derived.surface),
+        line: hexNormalize(parsed.line, derived.line),
+        fg: hexNormalize(parsed.fg, derived.fg),
+        sub: hexNormalize(parsed.sub, derived.sub),
+        accent: hexNormalize(parsed.accent, '#9be6cf'),
+        heroA: hexNormalize(parsed.heroA, derived.heroA),
+        heroB: hexNormalize(parsed.heroB, derived.heroB),
+        paperBg: hexNormalize(parsed.paperBg, derived.paperBg),
+        paperFg: hexNormalize(parsed.paperFg, derived.paperFg),
+        light: isLightColor(hexNormalize(parsed.bg, derived.bg)),
+      }
+      list.push(entry)
+      prefs.customPalettes = list
+      prefs.palette = id
+      prefs.paletteAccentLocked = true
+      savePrefs()
+      theme()
+      closeSheet()
+      paint(true)
+      toast('Imported palette ' + name)
+    } catch (err) {
+      toast(err.message || 'Invalid palette JSON.')
+    }
+  }
+}
+function customAccentSheet() {
+  currentSheet = 'customAccent'
+  accentDraft = hexNormalize(prefs.customAccent || resolveTheme(prefs).accent, '#9be6cf')
+  const on = bestTextOn(accentDraft)
+  sheet(
+    'Custom accent color',
+    `<div class="studioPreview" id="accentPreview" style="--p-bg:var(--bg);--p-sheet:var(--sheet);--p-line:var(--line);--p-fg:var(--fg);--p-sub:var(--sub);--p-accent:${accentDraft};--p-on:${on}">
+      <div class="studioBar"><span class="studioTitle">${esc(appName)}</span><span class="studioBadge" id="accentBadge">Sample pill</span></div>
+      <div class="studioCard"><div><b>Accent preview</b><small id="accentHexLabel">${accentDraft.toUpperCase()}</small></div><span class="studioBadge">Apply</span></div>
+    </div>
+    <div class="colorRow">
+      <label for="ca_color">Custom color</label>
+      <input id="ca_color" type="color" class="colorPick" value="${accentDraft}">
+      <input id="ca_hex" type="text" class="hexInput" aria-label="Custom accent hex" value="${accentDraft}" maxlength="7" spellcheck="false">
+    </div>
+    <div class="caption">Quick shades</div>
+    <div class="quickSwatches">${QUICK_ACCENTS.map((c) => `<button data-do="pickQuickAccent:${c.slice(1)}" aria-label="${c}" aria-pressed="${c === accentDraft}" style="background:${c}"></button>`).join('')}</div>
+    <button class="primary wide" data-do="applyCustomAccent">Use this accent color</button>`,
+  )
+  const sync = (hex) => {
+    accentDraft = hexNormalize(hex, '#9be6cf')
+    const box = $('#accentPreview')
+    if (box) {
+      box.style.setProperty('--p-accent', accentDraft)
+      box.style.setProperty('--p-on', bestTextOn(accentDraft))
+    }
+    const lbl = $('#accentHexLabel')
+    if (lbl) lbl.textContent = accentDraft.toUpperCase()
+    const pick = $('#ca_color')
+    if (pick && pick.value.toLowerCase() !== accentDraft) pick.value = accentDraft
+    const inp = $('#ca_hex')
+    if (inp && document.activeElement !== inp) inp.value = accentDraft
+  }
+  $('#ca_color').oninput = (e) => sync(e.target.value)
+  $('#ca_hex').oninput = (e) => {
+    if (/^#?[0-9a-fA-F]{6}$/.test(e.target.value.trim())) sync(e.target.value)
+  }
+  $('#ca_hex').onblur = (e) => (e.target.value = accentDraft)
+}
+function themeStyleSheet() {
+  currentSheet = 'themeStyle'
+  sheet(
+    'Custom theme options',
+    `<div class="caption">Interface font</div>
+    <div class="fontChips">${Object.entries(UI_FONTS)
+      .map(
+        ([k, f]) =>
+          `<button style="font-family:${f}" data-do="uiFont:${k}" aria-pressed="${prefs.uiFont === k}">${UI_FONT_LABELS[k]}</button>`,
+      )
+      .join('')}</div>
+    <div class="caption">Heading font</div>
+    <div class="fontChips">${Object.entries(HEADING_FONTS)
+      .map(
+        ([k, f]) =>
+          `<button style="font-family:${f}" data-do="headingFont:${k}" aria-pressed="${prefs.headingFont === k}">${UI_FONT_LABELS[k]}</button>`,
+      )
+      .join('')}</div>
+    <div class="caption">Corner roundness</div>
+    ${segments('corners', ['Sharp', 'Balanced', 'Rounded'], prefs.corners || 'Balanced')}
+    <div class="caption">Card & panel style</div>
+    ${segments('cardStyle', ['Subtle', 'Outlined', 'Elevated', 'Flat'], prefs.cardStyle || 'Subtle')}
+    <div class="caption">Layout density</div>
+    ${segments('density', ['Compact', 'Comfortable', 'Spacious'], prefs.density || 'Comfortable')}
+    ${toggle('pref:syncReaderTheme', 'Match reader page to app theme', prefs.syncReaderTheme, 'New books inherit your active theme or palette page colors')}
+    <div class="btnRow"><button class="secondary wide" data-do="resetAppearance">Reset appearance to defaults</button></div>`,
+  )
+}
+function appIconSheet() {
+  currentSheet = 'appIcon'
+  const custom = hasCustomIcon()
+  const iconBg = hexNormalize(prefs.customIconBg || '#122825', '#122825')
+  sheet(
+    'App icon',
+    `<div class="iconHero">
+      ${iconPreviewMarkup(78, 'iconBig')}
+      <div class="iconHeroMeta">
+        <b>${esc(appName)}</b>
+        <small>${custom ? 'Using your custom image' : 'Using ' + launcherDef().name + ' icon'}</small>
+      </div>
+    </div>
+    <div class="btnRow">
+      <button class="primary" data-do="pickIcon">${icon('image', 18)}${custom ? 'Change image' : 'Pick custom image'}</button>
+      ${custom ? `<button class="secondary" data-do="clearCustomIcon">Remove image</button>` : prefs.launcherIcon !== 'default' ? `<button class="secondary" data-do="resetIcon">Keep default</button>` : ''}
+    </div>
+    ${
+      custom
+        ? `<div class="caption">Image framing</div>
+        ${segments('iconFit', ['Fill', 'Fit'], prefs.customIconFit === 'contain' ? 'Fit' : 'Fill')}
+        <div class="caption">In-app icon shape</div>
+        ${segments('iconShape', ['Rounded', 'Circle', 'Square'], { rounded: 'Rounded', circle: 'Circle', square: 'Square' }[prefs.customIconShape || 'rounded'])}
+        <div class="colorRow">
+          <label for="iconBgPick">Backdrop color<small>Shown behind transparent or padded images</small></label>
+          <input id="iconBgPick" type="color" class="colorPick" value="${iconBg}">
+          <input id="iconBgHex" type="text" class="hexInput" aria-label="Icon backdrop hex" value="${iconBg}" maxlength="7" spellcheck="false">
+        </div>
+        ${toggle('pref:customIconHeader', 'Show custom icon in app header', prefs.customIconHeader)}
+        ${canPinIcon ? `<div class="btnRow"><button class="primary wide" data-do="pinIcon">${icon('pin', 18)}Add custom icon to home screen</button></div>` : `<p class="hint">Your home screen launcher does not support pinned custom shortcuts. The custom image still applies inside the app.</p>`}`
+        : ''
+    }
+    <div class="caption">Built-in app drawer icons</div>
+    <div class="launcherGrid">${LAUNCHER_ICONS.map(
+      (item) =>
+        `<button data-do="launcherIcon:${item.id}" aria-pressed="${prefs.launcherIcon === item.id}">${previewLogoSvg(item, 48)}<span>${item.name}</span></button>`,
+    ).join('')}</div>
+    ${custom && prefs.launcherIcon !== 'default' ? `<div class="btnRow"><button class="secondary wide" data-do="resetIcon">Reset all to default icon</button></div>` : ''}
+    <p class="hint">Pick any image from your phone for the in-app icon and pin it directly to your home screen, or choose a built-in style above to change the app drawer icon.</p>`,
+  )
+  if (custom) {
+    const applyBg = (hex) => {
+      prefs.customIconBg = hexNormalize(hex, '#122825')
+      savePrefs()
+      const big = $('.iconBig')
+      if (big) big.style.background = prefs.customIconBg
+      paint(true)
+      native('updateIconAppearance', { fit: prefs.customIconFit, bg: prefs.customIconBg }).catch(() => {})
+    }
+    $('#iconBgPick').oninput = (e) => {
+      $('#iconBgHex').value = hexNormalize(e.target.value, '#122825')
+      applyBg(e.target.value)
+    }
+    $('#iconBgHex').oninput = (e) => {
+      if (/^#?[0-9a-fA-F]{6}$/.test(e.target.value.trim())) {
+        const hex = hexNormalize(e.target.value, '#122825')
+        $('#iconBgPick').value = hex
+        applyBg(hex)
+      }
+    }
+    $('#iconBgHex').onblur = (e) => (e.target.value = hexNormalize(prefs.customIconBg, '#122825'))
+  }
+}
+events.icon = (data) => {
+  if (data && data.hasCustomIcon) {
+    files.add('custom_icon.png')
+    prefs.customIcon = true
+    prefs.customIconVersion = data.v || Date.now()
+    savePrefs()
+    paint(true)
+    if (currentSheet === 'appIcon') appIconSheet()
+    toast('Custom icon selected')
+  }
+}
 events.import = (b) => {
   files.add(b.key + '.bin')
   if (b.cover) files.add(b.key + '.cover')
@@ -415,7 +1011,7 @@ events.turn = (dir) => {
   if (reader.book && $('#shade').hidden) reader.move(dir)
 }
 window.goBack = () => {
-  if (!$('#shade').hidden) dismiss()
+  if (!$('#shade').hidden) closeSheet()
   else if (playingPage) leaveAudio()
   else if (reader.book) reader.back()
   else if (search !== null) {
@@ -432,13 +1028,13 @@ async function action(command) {
   const [a, id, v] = command.split(':'),
     b = find(id)
   if (a === 'dismiss') {
-    dismiss()
+    closeSheet()
     return
   }
   if (reader.book) return reader.action(a, id, v)
   switch (a) {
     case 'tab':
-      dismiss()
+      closeSheet()
       tab = id
       filter = 'All'
       search = null
@@ -473,15 +1069,304 @@ async function action(command) {
     case 'order':
       prefs.sort = id
       savePrefs()
-      dismiss()
+      closeSheet()
       paint(true)
       break
     case 'theme':
+      prefs.theme = id
+      prefs.palette = ''
+      prefs.paletteAccentLocked = true
+      savePrefs()
+      theme()
+      if (currentSheet === 'manageThemes') manageThemesSheet()
+      paint(true)
+      break
     case 'accent':
-      prefs[a] = id
+      prefs.accent = id
+      prefs.paletteAccentLocked = false
       savePrefs()
       theme()
       paint(true)
+      break
+    case 'customAccent':
+      customAccentSheet()
+      break
+    case 'pickQuickAccent': {
+      const hex = hexNormalize('#' + id, '#9be6cf')
+      accentDraft = hex
+      const pick = $('#ca_color')
+      const inp = $('#ca_hex')
+      if (pick) pick.value = hex
+      if (inp) inp.value = hex
+      const box = $('#accentPreview')
+      if (box) {
+        box.style.setProperty('--p-accent', hex)
+        box.style.setProperty('--p-on', bestTextOn(hex))
+      }
+      const lbl = $('#accentHexLabel')
+      if (lbl) lbl.textContent = hex.toUpperCase()
+      for (const sw of $$('.quickSwatches button')) sw.setAttribute('aria-pressed', sw.dataset.do === 'pickQuickAccent:' + id)
+      break
+    }
+    case 'applyCustomAccent':
+      prefs.accent = 'Custom'
+      prefs.customAccent = hexNormalize(accentDraft, '#9be6cf')
+      prefs.paletteAccentLocked = false
+      savePrefs()
+      theme()
+      closeSheet()
+      paint(true)
+      toast('Custom accent applied')
+      break
+    case 'customTheme':
+      themeDraft = null
+      customThemeSheet('')
+      break
+    case 'editTheme':
+      themeDraft = null
+      customThemeSheet(id)
+      break
+    case 'dupTheme': {
+      const src = (prefs.customThemes || []).find((t) => t.id === id)
+      if (!src) break
+      const copy = { ...src, id: 'ct_' + Date.now(), name: (src.name + ' Copy').slice(0, 32) }
+      prefs.customThemes = [...(prefs.customThemes || []), copy]
+      savePrefs()
+      manageThemesSheet()
+      paint(true)
+      toast('Duplicated ' + src.name)
+      break
+    }
+    case 'deleteTheme': {
+      prefs.customThemes = (prefs.customThemes || []).filter((t) => t.id !== id)
+      if (prefs.theme === id) prefs.theme = 'Ink'
+      savePrefs()
+      theme()
+      themeDraft = null
+      if (currentSheet === 'manageThemes') manageThemesSheet()
+      else closeSheet()
+      paint(true)
+      toast('Theme deleted')
+      break
+    }
+    case 'manageThemes':
+      manageThemesSheet()
+      break
+    case 'ctAuto': {
+      if (!themeDraft) break
+      const derived = deriveThemeFromBase(themeDraft.bg, themeDraft.accent)
+      Object.assign(themeDraft, derived)
+      customThemeSheet(themeDraft._editId)
+      break
+    }
+    case 'ctFromCurrent': {
+      if (!themeDraft) break
+      const cur = resolveTheme(prefs)
+      Object.assign(themeDraft, {
+        bg: cur.bg,
+        sheet: cur.sheet,
+        surface: cur.surface,
+        line: cur.line,
+        fg: cur.fg,
+        sub: cur.sub,
+        heroA: cur.heroA,
+        heroB: cur.heroB,
+        accent: cur.accent,
+      })
+      customThemeSheet(themeDraft._editId)
+      break
+    }
+    case 'ctToggleAccent':
+      if (!themeDraft) break
+      themeDraft.useThemeAccent = !themeDraft.useThemeAccent
+      customThemeSheet(themeDraft._editId)
+      break
+    case 'palettes':
+      palettesSheet()
+      break
+    case 'applyPalette':
+      prefs.palette = id
+      prefs.paletteAccentLocked = true
+      savePrefs()
+      theme()
+      palettesSheet()
+      paint(true)
+      break
+    case 'newPalette':
+      paletteDraft = null
+      customPaletteSheet('')
+      break
+    case 'editPalette':
+      paletteDraft = null
+      customPaletteSheet(id)
+      break
+    case 'clonePalette': {
+      const src = getAllPalettes(prefs).find((p) => p.id === id)
+      paletteDraft = null
+      customPaletteSheet('', src || null)
+      break
+    }
+    case 'saveCurrentPalette': {
+      const cur = resolveTheme(prefs)
+      const list = prefs.customPalettes || []
+      const pid = 'cp_' + Date.now()
+      const name = (cur.name + ' Snapshot').slice(0, 32)
+      list.push({
+        id: pid,
+        name,
+        bg: cur.bg,
+        sheet: cur.sheet,
+        surface: cur.surface,
+        line: cur.line,
+        fg: cur.fg,
+        sub: cur.sub,
+        accent: cur.accent,
+        heroA: cur.heroA,
+        heroB: cur.heroB,
+        paperBg: cur.paperBg,
+        paperFg: cur.paperFg,
+        light: cur.light,
+      })
+      prefs.customPalettes = list
+      prefs.palette = pid
+      prefs.paletteAccentLocked = true
+      savePrefs()
+      theme()
+      palettesSheet()
+      paint(true)
+      toast('Saved palette ' + name)
+      break
+    }
+    case 'deletePalette': {
+      prefs.customPalettes = (prefs.customPalettes || []).filter((p) => p.id !== id)
+      if (prefs.palette === id) prefs.palette = ''
+      savePrefs()
+      theme()
+      paletteDraft = null
+      if (currentSheet === 'palettes') palettesSheet()
+      else closeSheet()
+      paint(true)
+      toast('Palette deleted')
+      break
+    }
+    case 'cpAuto': {
+      if (!paletteDraft) break
+      const derived = deriveThemeFromBase(paletteDraft.bg, paletteDraft.accent)
+      Object.assign(paletteDraft, derived)
+      paletteDraft._key = paletteDraft.id || 'new'
+      customPaletteSheet(paletteDraft.id || '', null)
+      break
+    }
+    case 'importExportPalette':
+      importExportPaletteSheet()
+      break
+    case 'copyPaletteJson': {
+      const box = $('#paletteJson')
+      if (!box) break
+      try {
+        await navigator.clipboard.writeText(box.value)
+        toast('Palette JSON copied')
+      } catch {
+        box.select()
+        document.execCommand('copy')
+        toast('Palette JSON selected')
+      }
+      break
+    }
+    case 'themeStyle':
+      themeStyleSheet()
+      break
+    case 'uiFont':
+    case 'headingFont':
+    case 'corners':
+    case 'cardStyle':
+    case 'density':
+      prefs[a] = id
+      savePrefs()
+      theme()
+      themeStyleSheet()
+      paint(true)
+      break
+    case 'resetAppearance': {
+      const keep = {
+        customThemes: prefs.customThemes,
+        customPalettes: prefs.customPalettes,
+      }
+      Object.assign(prefs, {
+        theme: defaultPrefs.theme,
+        accent: defaultPrefs.accent,
+        customAccent: defaultPrefs.customAccent,
+        palette: '',
+        paletteAccentLocked: true,
+        uiFont: defaultPrefs.uiFont,
+        headingFont: defaultPrefs.headingFont,
+        corners: defaultPrefs.corners,
+        cardStyle: defaultPrefs.cardStyle,
+        density: defaultPrefs.density,
+        syncReaderTheme: defaultPrefs.syncReaderTheme,
+        ui: defaultPrefs.ui,
+        ...keep,
+      })
+      savePrefs()
+      theme()
+      themeStyleSheet()
+      paint(true)
+      toast('Appearance reset to defaults')
+      break
+    }
+    case 'appIcon':
+      appIconSheet()
+      break
+    case 'pickIcon':
+      await native('pickIcon')
+      break
+    case 'iconFit':
+      prefs.customIconFit = id === 'Fit' ? 'contain' : 'cover'
+      savePrefs()
+      appIconSheet()
+      paint(true)
+      native('updateIconAppearance', { fit: prefs.customIconFit, bg: prefs.customIconBg }).catch(() => {})
+      break
+    case 'iconShape':
+      prefs.customIconShape = id.toLowerCase()
+      savePrefs()
+      appIconSheet()
+      paint(true)
+      break
+    case 'pinIcon':
+      await native('pinIcon', {
+        fit: prefs.customIconFit || 'cover',
+        bg: hexNormalize(prefs.customIconBg || '#122825', '#122825'),
+      })
+      toast('Confirm on your home screen to place the icon')
+      break
+    case 'clearCustomIcon':
+      await native('clearIcon')
+      files.delete('custom_icon.png')
+      prefs.customIcon = false
+      savePrefs()
+      appIconSheet()
+      paint(true)
+      toast('Removed custom icon image')
+      break
+    case 'launcherIcon':
+      prefs.launcherIcon = id
+      savePrefs()
+      await native('setLauncherIcon', { id })
+      appIconSheet()
+      paint(true)
+      toast('App drawer icon updated. Launcher may take a moment to refresh.')
+      break
+    case 'resetIcon':
+      await native('clearIcon')
+      files.delete('custom_icon.png')
+      prefs.customIcon = false
+      prefs.launcherIcon = 'default'
+      savePrefs()
+      await native('setLauncherIcon', { id: 'default' })
+      appIconSheet()
+      paint(true)
+      toast('Restored default BookArbiter icon')
       break
     case 'orientation':
       prefs.orientation = id
@@ -492,6 +1377,8 @@ async function action(command) {
       prefs[id] = !prefs[id]
       if (id === 'samples' && prefs.samples) editions.forEach((e) => remember(e.key, { hidden: false }))
       savePrefs()
+      if (currentSheet === 'themeStyle') themeStyleSheet()
+      if (currentSheet === 'appIcon') appIconSheet()
       paint(true)
       break
     case 'credits':
@@ -658,7 +1545,7 @@ async function action(command) {
 }
 document.addEventListener('click', (e) => {
   if (e.target.id === 'shade') {
-    dismiss()
+    closeSheet()
     return
   }
   const node = e.target.closest('[data-do]')
@@ -703,7 +1590,10 @@ window.addEventListener('unhandledrejection', (e) => toast(e.reason?.message || 
 async function start() {
   account = await native('init')
   version = account.version
+  canPinIcon = !!account.canPinIcon
   account.files.forEach((f) => files.add(f))
+  if (typeof account.launcherIcon === 'string' && account.launcherIcon) prefs.launcherIcon = account.launcherIcon
+  if (typeof account.hasCustomIcon === 'boolean') prefs.customIcon = account.hasCustomIcon && files.has('custom_icon.png')
   theme()
   paint()
   poll()
@@ -713,6 +1603,6 @@ async function start() {
 }
 start().catch((err) => {
   $('main').innerHTML =
-    `<div class="wrap"><header class="top">${brand}</header><h2>Unable to open the library</h2><p>${esc(err.message)}</p><button id="retry" class="primary">Try again</button></div>`
+    `<div class="wrap"><header class="top">${brandMarkup()}</header><h2>Unable to open the library</h2><p>${esc(err.message)}</p><button id="retry" class="primary">Try again</button></div>`
   $('#retry').onclick = () => location.reload()
 })

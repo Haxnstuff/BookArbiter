@@ -1,5 +1,11 @@
+import { resolveTheme } from './themes.js'
+
 const shapes = {
   logo: 'M2 5Q7 5 11 9V22Q7 18 2 18ZM13 9Q17 5 22 5V18Q17 18 13 22ZM11.8 7.3Q10 1 19 0Q17.9 5.4 11.8 7.3Z',
+  palette: 'M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5h-.5a2 2 0 0 1 0-4h3a5 5 0 0 0 5-5 4 4 0 0 0-4-4Z M7.5 11.5h.01M10.5 8h.01M14.5 8h.01M17 11h.01',
+  image: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z M8.5 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z M21 15l-5-5-6 6-2-2-5 5',
+  copy: 'M9 9h10v10H9ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+  pin: 'M12 17v5M8 4h8l-1 6 3 3H6l3-3Z',
   books: 'M4 4v16m4-16v16m4-13v13m3-16 5 16',
   book: 'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
   bookmark: 'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z',
@@ -52,12 +58,30 @@ export function icon(name, size = 22, fill = false) {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${solid ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${name === 'logo' ? 0 : name === 'more' ? 3.3 : 1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${shapes[name]}"/></svg>`
 }
 export const btn = (cmd, id, label, cls = '', size = 22, fill = false) =>
-  `<button class="icon ${cls}" data-do="${cmd}" aria-label="${esc(label)}">${icon(id, size, fill)}</button>`
+  `<button type="button" class="icon ${cls}" data-do="${cmd}" aria-label="${esc(label)}">${icon(id, size, fill)}</button>`
 export const row = (cmd, id, title, sub = '', tail = icon('right', 18)) =>
-  `<button data-do="${cmd}" class="row">${icon(id)}<span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${tail}</button>`
+  `<button type="button" data-do="${cmd}" class="row">${icon(id)}<span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${tail}</button>`
 export const defaultPrefs = {
   theme: 'Ink',
   accent: 'Mint',
+  customAccent: '#9be6cf',
+  palette: '',
+  paletteAccentLocked: true,
+  customThemes: [],
+  customPalettes: [],
+  uiFont: 'DM',
+  headingFont: 'News',
+  corners: 'Balanced',
+  cardStyle: 'Subtle',
+  density: 'Comfortable',
+  syncReaderTheme: false,
+  launcherIcon: 'default',
+  customIcon: false,
+  customIconFit: 'cover',
+  customIconBg: '#122825',
+  customIconShape: 'rounded',
+  customIconHeader: true,
+  customIconVersion: 0,
   grid: true,
   sort: 'Recent',
   samples: true,
@@ -131,7 +155,7 @@ export function dismiss() {
   $('#home').inert = $('#reader').inert = false
 }
 export const toggle = (id, label, on, help = '') =>
-  `<button role="switch" aria-checked="${!!on}" data-do="${id}" class="switch"><span>${label}${help ? `<small>${help}</small>` : ''}</span><i></i></button>`
+  `<button type="button" role="switch" aria-checked="${!!on}" data-do="${id}" class="switch"><span>${label}${help ? `<small>${help}</small>` : ''}</span><i></i></button>`
 export function readingGestures() {
   return [
     toggle('pref:taps', 'Single-tap edges to turn pages', prefs.taps),
@@ -150,16 +174,16 @@ export function readingGestures() {
   ].join('')
 }
 export function segments(id, options, current) {
-  return `<div class="segments">${options.map((v) => `<button data-do="${id}:${v}" aria-pressed="${v === current}">${v}</button>`).join('')}</div>`
+  return `<div class="segments">${options.map((v) => `<button type="button" data-do="${id}:${v}" aria-pressed="${v === current}">${v}</button>`).join('')}</div>`
 }
 export function range(id, name, value, min, max, step, suffix = '') {
   return `<label class="range"><span>${name}<output>${value}${suffix}</output></span><input type="range" aria-label="${name}" data-range="${id}" data-unit="${suffix}" min="${min}" max="${max}" step="${step}" value="${value}"></label>`
 }
 export function barColor(reading = false, full = false) {
-  const color = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+  const resolved = resolveTheme(prefs)
   native('window', {
-    color,
-    light: prefs.theme === 'Cloud' || prefs.theme === 'Linen',
+    color: resolved.bg,
+    light: resolved.light,
     awake: reading && prefs.awake,
     keys: reading && prefs.volume,
     full,

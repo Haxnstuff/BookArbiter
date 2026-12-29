@@ -1,0 +1,10 @@
+<resources>
+    <color name="ic_bg_default">#122825</color>
+    <color name="ic_bg_obsidian">#0B0B0D</color>
+    <color name="ic_bg_midnight">#111834</color>
+    <color name="ic_bg_forest">#122419</color>
+    <color name="ic_bg_crimson">#2B1019</color>
+    <color name="ic_bg_linen">#F4EDE0</color>
+    <color name="ic_bg_sunset">#27152B</color>
+    <color name="ic_bg_mono">#141414</color>
+</resources>

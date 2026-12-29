@@ -282,6 +282,16 @@
 .papers [aria-pressed='true'] {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
+.customPaper {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border-radius: var(--r-ctrl, 12px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.customPaper .colorRow {
+  padding: 6px 0;
+}
 @media (max-width: 350px) {
   .readTop .icon,
   #dock .icon {

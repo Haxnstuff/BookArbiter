@@ -23,8 +23,15 @@ async function test() {
     console.log(e.message)
     errors.push(e.message)
   })
+  const sampleIconPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAF0lEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC',
+    'base64',
+  )
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
+    if (url.hostname === 'folio.invalid' && url.pathname === '/data/custom_icon.png') {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: sampleIconPng })
+    }
     const filename = url.pathname === '/data/test.bin' && map ? map : path.join(root, url.pathname)
     if (url.hostname !== 'folio.invalid' || !fs.existsSync(filename)) return route.fulfill({ status: 404 })
     await route.fulfill({
@@ -34,11 +41,47 @@ async function test() {
   })
   await page.addInitScript(() => {
     window.audioActions = []
+    window.iconState = {
+      hasCustomIcon: false,
+      launcherIcon: 'default',
+      pinned: [],
+      updates: [],
+    }
     window.FolioAndroid = {
       call(id, method, args) {
         const p = JSON.parse(args)
         let value = {}
-        if (method === 'init') value = { files: [], user: '', server: '', version: '1.0.2' }
+        if (method === 'init')
+          value = {
+            files: window.iconState.hasCustomIcon ? ['custom_icon.png'] : [],
+            user: '',
+            server: '',
+            version: '1.0.3',
+            launcherIcon: window.iconState.launcherIcon,
+            hasCustomIcon: window.iconState.hasCustomIcon,
+            canPinIcon: true,
+          }
+        if (method === 'pickIcon') {
+          window.iconState.hasCustomIcon = true
+          setTimeout(() => window.receive('icon', { hasCustomIcon: true, v: Date.now() }), 20)
+          value = true
+        }
+        if (method === 'clearIcon') {
+          window.iconState.hasCustomIcon = false
+          value = true
+        }
+        if (method === 'pinIcon') {
+          window.iconState.pinned.push(p)
+          value = true
+        }
+        if (method === 'updateIconAppearance') {
+          window.iconState.updates.push(p)
+          value = true
+        }
+        if (method === 'setLauncherIcon') {
+          window.iconState.launcherIcon = p.id
+          value = p.id
+        }
         if (method === 'audio') window.audioActions.push(p.action)
         if (method === 'login') value = { server: p.server, user: p.user }
         if (method === 'list')
@@ -231,6 +274,14 @@ async function test() {
       el.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await snap('light')
+    await click('paper:Custom')
+    await page.fill('[data-reader-hex="customPaperBg"]', '#1c1826')
+    await page.fill('[data-reader-hex="customPaperFg"]', '#f2e9ff')
+    assert.equal(await page.locator('#prose').evaluate((el) => el.style.background), 'rgb(28, 24, 38)')
+    await snap('reader-custom-color')
+    await click('swapPaper')
+    assert.equal(await page.locator('#prose').evaluate((el) => el.style.background), 'rgb(242, 233, 255)')
+    await click('paper:Theme')
     await click('dismiss')
     await click('exit')
     await click('open:light')
@@ -301,13 +352,124 @@ async function test() {
     }
     await click('tab:Settings')
     assert.equal(await page.getAttribute('[data-do="pref:doubleTapPages"]', 'aria-checked'), 'true')
+    assert(await page.locator('.themes button').count() >= 12)
+    assert(await page.locator('.accents button').count() >= 15)
     await snap('settings')
     assert.match(await page.innerText('[data-do="credits"]'), /About BookArbiter/)
     await click('credits')
     assert.match(await page.innerText('#sheet'), /BookArbiter/)
     await click('dismiss')
+
+    // Expanded themes and custom theme builder
+    await click('theme:Midnight')
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()),
+      '#0d1120',
+    )
+    await click('customTheme')
+    await page.fill('#ctName', 'Velvet Study')
+    await page.fill('[data-studio-hex="ct:bg"]', '#1b1322')
+    await click('ctAuto')
+    await click('ctToggleAccent')
+    await page.fill('[data-studio-hex="ct:accent"]', '#f4a261')
+    await snap('custom-theme')
+    await page.click('#customThemeForm button[type="submit"]')
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()),
+      '#1b1322',
+    )
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()),
+      '#f4a261',
+    )
+    await click('manageThemes')
+    assert.match(await page.innerText('#sheet'), /Velvet Study/)
+    await click('dismiss')
+
+    // Expanded accents and custom accent picker
+    await click('accent:Crimson')
+    await click('customAccent')
+    await page.fill('#ca_hex', '#e056fd')
+    await click('applyCustomAccent')
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()),
+      '#e056fd',
+    )
+
+    // Color palettes and custom color palette builder
+    await click('palettes')
+    await snap('palettes')
+    await click('applyPalette:obsidian_gold')
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()),
+      '#f5c451',
+    )
+    await click('newPalette')
+    await page.fill('#cpName', 'Copper Dusk')
+    await page.fill('[data-studio-hex="cp:bg"]', '#1f1714')
+    await page.fill('[data-studio-hex="cp:accent"]', '#e8985e')
+    await click('cpAuto')
+    await snap('custom-palette')
+    await page.click('#customPaletteForm button[type="submit"]')
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()),
+      '#1f1714',
+    )
+    await click('palettes')
+    await click('importExportPalette')
+    await page.fill(
+      '#paletteJson',
+      JSON.stringify({ name: 'Imported Teal', bg: '#0c1b1e', fg: '#eaf7f7', accent: '#4fd1c5' }),
+    )
+    await page.click('#jsonPaletteForm button[type="submit"]')
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()),
+      '#0c1b1e',
+    )
+
+    // Custom theme style options
+    await click('themeStyle')
+    await click('uiFont:Atkinson')
+    await click('headingFont:Literata')
+    await click('corners:Sharp')
+    await click('cardStyle:Outlined')
+    await click('density:Compact')
+    await click('pref:syncReaderTheme')
+    await snap('theme-style')
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.cardStyle), 'Outlined')
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.density), 'Compact')
+    await click('resetAppearance')
+    await click('dismiss')
+
+    // App icon customization: custom image + pin + built-in styles + reset to default
+    await click('appIcon')
+    await click('pickIcon')
+    await page.waitForSelector('.iconBig img')
+    await click('iconFit:Fit')
+    await click('iconShape:Circle')
+    await page.fill('#iconBgHex', '#261430')
+    await snap('app-icon')
+    await click('pinIcon')
+    const pinned = await page.evaluate(() => window.iconState.pinned)
+    assert.equal(pinned.length, 1)
+    assert.equal(pinned[0].fit, 'contain')
+    assert.equal(pinned[0].bg, '#261430')
+    await click('dismiss')
+    await click('tab:Library')
+    assert(await page.locator('.brand img.brandIcon.shape-circle').isVisible())
+    await snap('home-custom-icon')
+    await click('tab:Settings')
+    await click('appIcon')
+    await click('launcherIcon:obsidian')
+    assert.equal(await page.evaluate(() => window.iconState.launcherIcon), 'obsidian')
+    await click('resetIcon')
+    assert.equal(await page.evaluate(() => window.iconState.hasCustomIcon), false)
+    assert.equal(await page.evaluate(() => window.iconState.launcherIcon), 'default')
+    await click('dismiss')
+
     await click('theme:Cloud')
     await click('tab:Library')
+    assert.equal(await page.locator('.brand img.brandIcon').count(), 0)
     await snap('cloud')
     await click('tab:Server')
     assert.equal(await page.inputValue('[name=server]'), '')

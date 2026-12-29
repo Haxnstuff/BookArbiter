@@ -4,7 +4,9 @@ On Android 8 or later, tap **+** to open local files. To connect a library, open
 
 Double-tap the right side to go forward, the left side to go back, or the center to zoom. A quick swipe turns the page. A slow drag pans. Page turns keep your chosen zoom.
 
-Tap the percentage to enter a zoom level from 5% to 1000%, or drag the number or slider. **Aa** adjusts text. The sun controls dimming. Scanned pages support zoom but have no editable text.
+Tap the percentage to enter a zoom level from 5% to 1000%, or drag the number or slider. **Aa** adjusts text. The sun controls dimming and page colors (including custom colors). Scanned pages support zoom but have no editable text.
+
+Open **Settings** to choose from 12 built-in themes, 14 accent colors, 12 color palettes, or build your own custom themes and palettes. You can also adjust fonts, corner roundness, card styles, layout density, and pick a custom image or built-in style for the app icon.
 
 ## Build
 

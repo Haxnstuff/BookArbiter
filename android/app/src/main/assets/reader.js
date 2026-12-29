@@ -20,15 +20,10 @@ import {
   barColor,
 } from './common.js'
 import { readDocument } from './documents.js'
+import { BUILT_IN_PAPERS, resolveTheme, hexNormalize, contrastRatio } from './themes.js'
 
 const doubleTapMs = 320
-const colors = {
-  Night: ['#141a1d', '#d5dedd'],
-  Black: ['#000000', '#c9cecf'],
-  Paper: ['#faf9f6', '#22262a'],
-  Sepia: ['#f1e4ca', '#453524'],
-  Mist: ['#dfede7', '#243a30'],
-}
+const colors = BUILT_IN_PAPERS
 const faces = { Literata: 'Literata', Newsreader: 'News', Sans: 'DM', Atkinson: 'Atkinson', Mono: 'monospace' }
 const initial = {
   page: 0,
@@ -48,6 +43,8 @@ const initial = {
   margin: 24,
   align: 'Left',
   paper: 'Night',
+  customPaperBg: '#181c20',
+  customPaperFg: '#e3e8e7',
   warm: 0,
   invert: false,
   trim: 0,
@@ -105,9 +102,11 @@ class Reader {
     $('#home').hidden = true
     this.root.innerHTML = '<div class="loading">Opening…</div>'
     const saved = historyFor(b.key)
+    const defaults = JSON.parse(localStorage.readingDefaults || '{}')
     this.p = {
       ...initial,
-      ...JSON.parse(localStorage.readingDefaults || '{}'),
+      ...(prefs.syncReaderTheme ? { paper: 'Theme' } : {}),
+      ...defaults,
       ...(saved.style || {}),
       page: saved.page || 0,
       ...mark?.place,
@@ -477,9 +476,20 @@ class Reader {
     this.text.style.setProperty('--para', p.paragraph + 'em')
     this.restoreText()
   }
+  paperPair() {
+    const p = this.p
+    if (p.paper === 'Theme') {
+      const t = resolveTheme(prefs)
+      return [t.paperBg, t.paperFg]
+    }
+    if (p.paper === 'Custom') {
+      return [hexNormalize(p.customPaperBg, '#181c20'), hexNormalize(p.customPaperFg, '#e3e8e7')]
+    }
+    return colors[p.paper] || colors.Night
+  }
   tint() {
     const p = this.p,
-      c = colors[p.paper]
+      c = this.paperPair()
     this.text.style.background = c[0]
     this.text.style.color = c[1]
     this.area.style.background = this.fixed ? 'var(--bg)' : c[0]
@@ -635,6 +645,29 @@ class Reader {
   }
   lightSheet() {
     const p = this.p
+    const activeTheme = resolveTheme(prefs)
+    const customBg = hexNormalize(p.customPaperBg, '#181c20')
+    const customFg = hexNormalize(p.customPaperFg, '#e3e8e7')
+    const ratio = contrastRatio(customBg, customFg)
+    const customPanel =
+      p.paper === 'Custom'
+        ? `<div class="customPaper">
+          <div class="colorRow">
+            <label for="rpBg">Page background</label>
+            <input id="rpBg" type="color" class="colorPick" data-reader-color="customPaperBg" value="${customBg}">
+            <input type="text" class="hexInput" aria-label="Page background hex" data-reader-hex="customPaperBg" value="${customBg}" maxlength="7" spellcheck="false">
+          </div>
+          <div class="colorRow">
+            <label for="rpFg">Page ink <span class="contrastTag ${ratio < 4.5 ? 'warn' : ''}" id="rpContrast">${ratio.toFixed(1)}:1</span></label>
+            <input id="rpFg" type="color" class="colorPick" data-reader-color="customPaperFg" value="${customFg}">
+            <input type="text" class="hexInput" aria-label="Page ink hex" data-reader-hex="customPaperFg" value="${customFg}" maxlength="7" spellcheck="false">
+          </div>
+          <div class="btnRow">
+            <button class="secondary" data-do="swapPaper">Swap colors</button>
+            <button class="secondary" data-do="matchThemePaper">Copy app theme</button>
+          </div>
+        </div>`
+        : ''
     sheet(
       'Light & color',
       `${range('dim', 'Dimmer', prefs.dim, 0, 90, 1, '%')}
@@ -643,17 +676,65 @@ class Reader {
      this.fixed
        ? toggle('invert', 'Invert page colors', p.invert, 'Dark background for light pages')
        : label('Page color') +
-         `<div class="papers">${Object.entries(colors)
-           .map(
-             ([k, c]) =>
-               `<button data-do="paper:${k}" aria-pressed="${k === p.paper}" style="background:${c[0]};color:${c[1]}">${k}</button>`,
-           )
-           .join('')}</div>`
+         `<div class="papers">
+           <button data-do="paper:Theme" aria-pressed="${p.paper === 'Theme'}" style="background:${activeTheme.paperBg};color:${activeTheme.paperFg}">Theme</button>
+           ${Object.entries(colors)
+             .map(
+               ([k, c]) =>
+                 `<button data-do="paper:${k}" aria-pressed="${k === p.paper}" style="background:${c[0]};color:${c[1]}">${k}</button>`,
+             )
+             .join('')}
+           <button data-do="paper:Custom" aria-pressed="${p.paper === 'Custom'}" style="background:${customBg};color:${customFg}">Custom</button>
+         </div>${customPanel}`
    }
    ${toggle('pref:edgeDim', 'Swipe left edge to dim', prefs.edgeDim)}
    ${toggle('pref:awake', 'Keep screen on', prefs.awake)}`,
       'live',
     )
+    if (p.paper === 'Custom') this.bindCustomPaper()
+  }
+  bindCustomPaper() {
+    const update = (prop, hex) => {
+      this.p[prop] = hex
+      this.p.paper = 'Custom'
+      this.tint()
+      this.defer()
+      const btnNode = $('[data-do="paper:Custom"]')
+      if (btnNode) {
+        btnNode.style.background = this.p.customPaperBg
+        btnNode.style.color = this.p.customPaperFg
+      }
+      const badge = $('#rpContrast')
+      if (badge) {
+        const r = contrastRatio(this.p.customPaperBg, this.p.customPaperFg)
+        badge.textContent = r.toFixed(1) + ':1'
+        badge.classList.toggle('warn', r < 4.5)
+      }
+    }
+    for (const pick of $$('[data-reader-color]')) {
+      pick.oninput = () => {
+        const prop = pick.dataset.readerColor
+        const hex = hexNormalize(pick.value, this.p[prop])
+        const hexEl = $(`[data-reader-hex="${prop}"]`)
+        if (hexEl) hexEl.value = hex
+        update(prop, hex)
+      }
+    }
+    for (const inp of $$('[data-reader-hex]')) {
+      inp.oninput = () => {
+        const prop = inp.dataset.readerHex
+        const cleaned = inp.value.trim()
+        if (/^#?[0-9a-fA-F]{6}$/.test(cleaned)) {
+          const hex = hexNormalize(cleaned, this.p[prop])
+          const pickEl = $(`[data-reader-color="${prop}"]`)
+          if (pickEl) pickEl.value = hex
+          update(prop, hex)
+        }
+      }
+      inp.onblur = () => {
+        inp.value = hexNormalize(this.p[inp.dataset.readerHex], '#181c20')
+      }
+    }
   }
   slider(name, value) {
     if (name === 'dim') {
@@ -869,6 +950,24 @@ class Reader {
         this.tint()
         this.lightSheet()
         break
+      case 'swapPaper': {
+        const bg = p.customPaperBg
+        p.customPaperBg = p.customPaperFg
+        p.customPaperFg = bg
+        p.paper = 'Custom'
+        this.tint()
+        this.lightSheet()
+        break
+      }
+      case 'matchThemePaper': {
+        const t = resolveTheme(prefs)
+        p.customPaperBg = t.paperBg
+        p.customPaperFg = t.paperFg
+        p.paper = 'Custom'
+        this.tint()
+        this.lightSheet()
+        break
+      }
       case 'invert':
         p.invert = !p.invert
         this.tint()
@@ -882,7 +981,19 @@ class Reader {
         break
       case 'defaults':
       case 'resetType': {
-        const props = ['font', 'size', 'weight', 'line', 'spacing', 'paragraph', 'margin', 'align', 'paper']
+        const props = [
+          'font',
+          'size',
+          'weight',
+          'line',
+          'spacing',
+          'paragraph',
+          'margin',
+          'align',
+          'paper',
+          'customPaperBg',
+          'customPaperFg',
+        ]
         if (a === 'defaults') {
           localStorage.readingDefaults = JSON.stringify(Object.fromEntries(props.map((k) => [k, p[k]])))
           toast('Reading defaults saved')
