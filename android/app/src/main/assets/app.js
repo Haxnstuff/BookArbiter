@@ -64,7 +64,7 @@ let lastScroll = 0,
   paletteDraft = null,
   accentDraft = '#9be6cf'
 const files = new Set(),
-  pending = new Map()
+  pending = new Set()
 const audio = (b) => /^(mp3|m4a|m4b|ogg|opus|flac|wav|aac)$/.test(b.ext)
 const available = (b) => b.sample || files.has(b.key + '.bin')
 const visible = () => library.filter((b) => b.local || b.owner === owner())
@@ -99,9 +99,30 @@ function brandMarkup() {
 }
 const opts = ['Library', 'Saved', 'Server', 'Settings']
 const QUICK_ACCENTS = [
-  '#9be6cf', '#34d399', '#10b981', '#075f50', '#67e8f9', '#38bdf8', '#60a5fa', '#3b82f6',
-  '#818cf8', '#a78bfa', '#c8b5ff', '#e879f9', '#f472b6', '#fb7185', '#f87171', '#ef4444',
-  '#fb923c', '#ffbe96', '#fbbf24', '#facc15', '#a3e635', '#84cc16', '#e5e7eb', '#94a3b8',
+  '#9be6cf',
+  '#34d399',
+  '#10b981',
+  '#075f50',
+  '#67e8f9',
+  '#38bdf8',
+  '#60a5fa',
+  '#3b82f6',
+  '#818cf8',
+  '#a78bfa',
+  '#c8b5ff',
+  '#e879f9',
+  '#f472b6',
+  '#fb7185',
+  '#f87171',
+  '#ef4444',
+  '#fb923c',
+  '#ffbe96',
+  '#fbbf24',
+  '#facc15',
+  '#a3e635',
+  '#84cc16',
+  '#e5e7eb',
+  '#94a3b8',
 ]
 function theme() {
   applyTheme(prefs)
@@ -181,9 +202,9 @@ function server() {
    account.user
      ? `<h2>${esc(account.user)}</h2><p class="hint">${esc(account.server)}</p>
  <div class="panel">${row('sync', 'refresh', syncing ? 'Refreshing library…' : 'Refresh library', count + ' supported files') + row('offline', 'download', 'Offline titles', 'Available without a connection') + toggle('pref:autoSync', 'Refresh on launch', prefs.autoSync)}</div>
- <p class="hint">Opening a title saves a copy for offline use. Progress, notes and appearance stay on this device.</p>
+ <p class="hint">Read or listen online. Tap the download button to keep a title offline.</p>
  <button class="secondary" data-do="logout">Sign out</button>`
-     : `<h2>Connect your library</h2><p class="hint">Use your BookOrbit account to read and listen offline.</p>
+     : `<h2>Connect your library</h2><p class="hint">Sign in to BookOrbit to read or listen online.</p>
  <form id="login"><label>Server address<input type="url" name="server" required value="${esc(account.server)}" placeholder="https://books.example.org" autocomplete="url"></label>
  <label>Username<input name="user" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
  <label>Password<input name="pass" required type="password" autocomplete="current-password"></label>
@@ -225,7 +246,9 @@ function settings() {
      const pressed = accentSelected(name)
      return `<button data-do="accent:${name}" aria-label="${name}" aria-pressed="${pressed}" style="--chip:${swatch};--chip-on:${on}"><i>${pressed ? icon('check', 16) : ''}</i></button>`
    })
-   .join('')}<button class="rainbow" data-do="customAccent" aria-label="Custom accent color" aria-pressed="${accentSelected('Custom')}"><i>${accentSelected('Custom') ? icon('check', 16) : icon('add', 16)}</i></button></div>
+   .join(
+     '',
+   )}<button class="rainbow" data-do="customAccent" aria-label="Custom accent color" aria-pressed="${accentSelected('Custom')}"><i>${accentSelected('Custom') ? icon('check', 16) : icon('add', 16)}</i></button></div>
  ${row('palettes', 'palette', 'Color palettes', activePalette ? activePalette.name : '12 presets & custom palettes', dots)}
  ${row('themeStyle', 'adjust', 'Custom theme options', `${UI_FONT_LABELS[prefs.uiFont] || 'DM Sans'} · ${prefs.corners} · ${prefs.cardStyle}`)}
  <button data-do="appIcon" class="row">${iconPreviewMarkup(34)}<span>App icon<small>${esc(iconSub)}</small></span>${icon('right', 18)}</button>
@@ -326,15 +349,31 @@ async function sync() {
     if (!search) paint(true)
   }
 }
+function downloadButton(b) {
+  if (!b.owner) return ''
+  const saved = available(b),
+    busy = pending.has(b.key)
+  const label = saved ? 'Saved offline' : busy ? 'Downloading' : 'Download for offline use'
+  return `<button class="icon offlineAction" data-do="download:${b.key}" aria-label="${label}" ${saved || busy ? 'disabled' : ''}>${icon(saved ? 'check' : busy ? 'refresh' : 'download')}</button>`
+}
+function updateDownload(b) {
+  const button = $('.offlineAction')
+  if (button?.dataset.do === 'download:' + b.key) button.outerHTML = downloadButton(b)
+}
 async function getFile(b) {
-  if (available(b)) return
-  if (pending.has(b.key)) return pending.get(b.key)
+  if (!b?.owner || available(b) || pending.has(b.key)) return
   toast('Downloading ' + b.title)
-  const task = native('download', { key: b.key, id: b.id })
-    .then(() => files.add(b.key + '.bin'))
-    .finally(() => pending.delete(b.key))
-  pending.set(b.key, task)
-  return task
+  pending.add(b.key)
+  updateDownload(b)
+  try {
+    await native('download', { key: b.key, id: b.id })
+    files.add(b.key + '.bin')
+    toast('Saved offline')
+  } finally {
+    pending.delete(b.key)
+    updateDownload(b)
+    paint(true)
+  }
 }
 function details(b) {
   const h = historyFor(b.key)
@@ -353,12 +392,9 @@ async function openBook(b, mark) {
   loadingKey = b.key
   dismiss()
   try {
-    if (!available(b)) {
-      await getFile(b)
-      toast('Saved offline', 900)
-    }
+    const online = !!b.owner && !available(b)
     const h = historyFor(b.key)
-    if (!h.last && b.owner && b.progress > 0) {
+    if (!h.last && online && b.progress > 0) {
       try {
         const p = await native('progress', { id: b.id })
         if (p.pageNumber > 0) remember(b.key, { page: p.pageNumber - 1 })
@@ -369,10 +405,20 @@ async function openBook(b, mark) {
     if (audio(b)) return await showAudio(b, mark)
     lastScroll = $('main').scrollTop
     localStorage.last = b.key
-    await reader.open(b, mark, () => {
-      paint()
-      $('main').scrollTop = lastScroll
-    })
+    await reader.open(
+      {
+        ...b,
+        get online() {
+          return !!b.owner && !available(b)
+        },
+      },
+      mark,
+      () => {
+        paint()
+        $('main').scrollTop = lastScroll
+      },
+      () => downloadButton(b),
+    )
   } finally {
     loadingKey = ''
   }
@@ -394,6 +440,7 @@ async function showAudio(b, mark) {
   if (sound.key !== b.key || sound.error) {
     await native('audio', {
       action: 'open',
+      remote: b.owner && !available(b) ? { book: b.book, id: b.id, ext: b.ext, size: b.size } : undefined,
       key: b.key,
       title: b.title,
       author: b.author,
@@ -407,7 +454,7 @@ async function showAudio(b, mark) {
   $('#home').hidden = true
   $('#reader').hidden = false
   $('#reader').innerHTML = `<div class="audio">
- <header>${btn('audioClose', 'down', 'Minimize player')}<b>Now playing</b>${btn('audioMark', 'bookmark', 'Bookmark position')}</header>
+ <header>${btn('audioClose', 'down', 'Minimize player')}<b>Now playing</b>${downloadButton(b)}${btn('audioMark', 'bookmark', 'Bookmark position')}</header>
  <div class="disc">${cover(b)}</div><h2>${esc(b.title)}</h2><p>${esc(b.author)}</p>
  <input type="range" id="seek" min="0" value="0" aria-label="Playback position"><div class="times"><span id="pos"></span><span id="duration"></span></div>
  <div class="transport"><button data-do="rewind" aria-label="Back 15 seconds">${icon('rotate', 27)}15</button><button class="bigplay" data-do="playPause" aria-label="Play or pause"></button><button data-do="forward" aria-label="Forward 30 seconds">${icon('rotate', 27)}30</button></div>
@@ -818,7 +865,10 @@ function importExportPaletteSheet() {
       const derived = deriveThemeFromBase(parsed.bg, parsed.accent || '#9be6cf')
       const list = prefs.customPalettes || []
       const id = 'cp_' + Date.now()
-      const name = String(parsed.name || 'Imported Palette').trim().slice(0, 32) || 'Imported Palette'
+      const name =
+        String(parsed.name || 'Imported Palette')
+          .trim()
+          .slice(0, 32) || 'Imported Palette'
       const entry = {
         id,
         name,
@@ -1031,6 +1081,10 @@ async function action(command) {
     closeSheet()
     return
   }
+  if (a === 'download') {
+    closeSheet()
+    return getFile(b)
+  }
   if (reader.book) return reader.action(a, id, v)
   switch (a) {
     case 'tab':
@@ -1105,7 +1159,8 @@ async function action(command) {
       }
       const lbl = $('#accentHexLabel')
       if (lbl) lbl.textContent = hex.toUpperCase()
-      for (const sw of $$('.quickSwatches button')) sw.setAttribute('aria-pressed', sw.dataset.do === 'pickQuickAccent:' + id)
+      for (const sw of $$('.quickSwatches button'))
+        sw.setAttribute('aria-pressed', sw.dataset.do === 'pickQuickAccent:' + id)
       break
     }
     case 'applyCustomAccent':
@@ -1447,27 +1502,21 @@ async function action(command) {
         break
       }
       sheet(
-        'Remove local copy?',
-        `<p>${esc(b.title)} will be removed from ${esc(appName)}. The original file will stay where it is.</p><button class="primary wide" data-do="confirm:${id}">Remove</button>`,
+        b.owner ? 'Remove download?' : 'Remove local copy?',
+        `<p>${b.owner ? 'You can still open this title online.' : esc(b.title) + ' will be removed from ' + esc(appName) + '. The original file will stay where it is.'}</p><button class="primary wide" data-do="confirm:${id}">Remove</button>`,
       )
       break
     case 'confirm':
       if (sound.key === id) await audioCmd('stop')
-      await native('remove', { key: id })
+      await native('remove', { key: id, local: !!b.local })
       files.delete(id + '.bin')
-      files.delete(id + '.cover')
       if (b.local) {
+        files.delete(id + '.cover')
         library = library.filter((x) => x.key !== id)
         store()
         localStorage.removeItem('book-' + id)
       }
       dismiss()
-      paint(true)
-      break
-    case 'download':
-      dismiss()
-      await getFile(b)
-      toast('Saved offline')
       paint(true)
       break
     case 'offline':
@@ -1593,12 +1642,13 @@ async function start() {
   canPinIcon = !!account.canPinIcon
   account.files.forEach((f) => files.add(f))
   if (typeof account.launcherIcon === 'string' && account.launcherIcon) prefs.launcherIcon = account.launcherIcon
-  if (typeof account.hasCustomIcon === 'boolean') prefs.customIcon = account.hasCustomIcon && files.has('custom_icon.png')
+  if (typeof account.hasCustomIcon === 'boolean')
+    prefs.customIcon = account.hasCustomIcon && files.has('custom_icon.png')
   theme()
   paint()
   poll()
   const b = all().find((b) => b.key === localStorage.last)
-  if (prefs.restore && b && available(b)) openBook(b)
+  if (prefs.restore && b && (available(b) || b.owner)) openBook(b)
   if (account.user && prefs.autoSync) sync()
 }
 start().catch((err) => {

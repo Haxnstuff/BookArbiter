@@ -14,6 +14,7 @@ import android.provider.OpenableColumns;
 import android.view.*;
 import android.webkit.*;
 import java.io.*;
+import java.net.HttpURLConnection;
 import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
@@ -54,7 +55,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        orbit=new Orbit(getApplicationContext());
+        orbit=Orbit.shared(this);
         appearance=getSharedPreferences("appearance",MODE_PRIVATE);
         view=new WebView(this);
         view.setBackgroundColor(Color.rgb(16,20,22));
@@ -86,6 +87,8 @@ public class MainActivity extends Activity {
                     if(!uri.toString().startsWith(HOME)) throw new IOException();
                     String path=uri.getPath().substring(1);
                     if(path.contains("..") || path.contains("\\")) throw new IOException();
+                    if(path.matches("online/[0-9]+(/[0-9]+/[0-9]+)?") || path.matches("comic/[0-9]+(/[0-9]+)?"))
+                        return readOnline(path);
                     InputStream in=path.startsWith("data/") ? new FileInputStream(stored(path.substring(5))) : getAssets().open(path);
                     String ext=path.substring(path.lastIndexOf('.')+1);
                     String mime=switch(ext){
@@ -110,6 +113,32 @@ public class MainActivity extends Activity {
         setContentView(view);
         view.loadUrl(HOME+"index.html");
         onNewIntent(getIntent());
+    }
+    private WebResourceResponse readOnline(String path) throws Exception {
+        String[] parts=path.split("/");
+        boolean comic=parts[0].equals("comic");
+        String route=comic ? "cbz/files/"+parts[1]+"/pages"+(parts.length==3 ? "/"+parts[2] : "")
+                : "books/files/"+parts[1]+"/serve";
+        String range=parts.length==4 ? "bytes="+parts[2]+"-"+parts[3] : null;
+        HttpURLConnection c=orbit.stream(route,range);
+        try {
+            Map<String,String> headers=new HashMap<>();
+            headers.put("Cache-Control","no-store");
+            headers.put("X-Content-Type-Options","nosniff");
+            if(range!=null){
+                String contentRange=c.getHeaderField("Content-Range");
+                if(c.getResponseCode()!=206 || contentRange==null || !contentRange.startsWith("bytes "+parts[2]+"-"))
+                    throw new IOException("Invalid PDF range.");
+                headers.put("X-Book-Size",contentRange.substring(contentRange.lastIndexOf('/')+1));
+            }
+            String type=comic && parts.length==2 ? "application/json" : "application/octet-stream";
+            InputStream stream=new FilterInputStream(c.getInputStream()){
+                @Override public void close() throws IOException {
+                    try { super.close(); } finally { c.disconnect(); }
+                }
+            };
+            return new WebResourceResponse(type,null,200,"OK",headers,stream);
+        } catch(Exception e){c.disconnect();throw e;}
     }
     private File stored(String name) throws IOException {
         if(!name.matches("[a-zA-Z0-9_-]{1,90}\\.(bin|cover|png)")) throw new IOException("Invalid file name.");
@@ -359,7 +388,7 @@ public class MainActivity extends Activity {
                             String key=p.getString("key");
                             File f=stored(key+".bin");
                             if (f.exists()&&!f.delete()) throw new IOException("Could not remove local file.");
-                            stored(key+".cover").delete();
+                            if(p.optBoolean("local")) stored(key+".cover").delete();
                             yield true;
                         }
                         case "pick" -> {
@@ -409,7 +438,14 @@ public class MainActivity extends Activity {
                             Intent i=new Intent(MainActivity.this,PlayerService.class).setAction(action);
                             if(action.equals("open")){
                                 String key=p.getString("key");
-                                i.putExtra("file",stored(key+".bin").getPath()).putExtra("key",key)
+                                File local=stored(key+".bin");
+                                if(local.isFile()) i.putExtra("file",local.getPath());
+                                else if(p.has("remote")){
+                                    JSONObject remote=p.getJSONObject("remote");
+                                    JSONObject asset=orbit.audioAsset(remote.getInt("book"),remote.getInt("id"),remote.getString("ext"));
+                                    i.putExtra("stream",asset.getString("path")).putExtra("size",asset.optLong("sizeBytes",remote.optLong("size",-1)));
+                                } else throw new IOException("Local audio file unavailable.");
+                                i.putExtra("key",key)
                                   .putExtra("title",p.getString("title")).putExtra("author",p.optString("author"))
                                   .putExtra("bookmark",p.optBoolean("bookmark"));
                             }

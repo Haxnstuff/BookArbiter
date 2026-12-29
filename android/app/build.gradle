@@ -8,8 +8,8 @@ android {
         applicationId 'net.haxtech.folio'
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName "1.0.3"
+        versionCode 5
+        versionName "1.0.4"
         resValue 'string', 'default_server', providers.environmentVariable('BOOKARBITER_SERVER')
                 .orElse(providers.environmentVariable('FOLIO_SERVER')).getOrElse('')
     }

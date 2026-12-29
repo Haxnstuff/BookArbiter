@@ -91,7 +91,7 @@ class Reader {
   get title() {
     return this.doc.pages?.[this.p.page]?.label || this.unit + ' ' + (this.p.page + 1)
   }
-  async open(b, mark, onExit) {
+  async open(b, mark, onExit, downloadButton) {
     this.onExit = onExit
     this.book = b
     this.full = false
@@ -124,7 +124,7 @@ class Reader {
       }
       this.p.page = clamp(this.p.page, 0, doc.count - 1)
       this.root.innerHTML = `<header class="readTop">${btn('exit', 'back', 'Library')}<button class="readTitle" data-do="contents"><b>${esc(b.title)}</b>${icon('down', 16)}</button>
-    ${btn('find', 'search', 'Find in book')}${btn('mark', 'bookmark', 'Save bookmark')}${btn('full', 'full', 'Full screen')}</header>
+    ${downloadButton()}${btn('find', 'search', 'Find in book')}${btn('mark', 'bookmark', 'Save bookmark')}${btn('full', 'full', 'Full screen')}</header>
     <div id="viewport"><div id="stage"></div><article id="prose"></article><div id="veil"></div></div>
     <div id="dock">
      <div class="turns">${btn('prev', 'left', 'Previous')}<button data-do="contents" id="page"></button>${btn('next', 'right', 'Next')}
@@ -155,6 +155,7 @@ class Reader {
         if (this.book === b) this.resize()
       })
     } catch (err) {
+      if (this.book !== b) return
       this.exit()
       throw err
     }

@@ -1,6 +1,6 @@
 {
   "name": "bookarbiter",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "BookArbiter Android reader",
   "private": true,
   "scripts": {

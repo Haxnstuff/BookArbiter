@@ -12,6 +12,7 @@ public class PlayerService extends Service {
     private static volatile String state="{}";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private MediaPlayer player;
+    private OnlineAudio stream;
     private MediaSession session;
     private AudioManager audio;
     private AudioFocusRequest focus;
@@ -106,7 +107,7 @@ public class PlayerService extends Service {
         if(i==null)return START_NOT_STICKY;
         double value=i.getDoubleExtra("value",0);
         if("open".equals(i.getAction())){
-            if(player!=null){publish(false);player.release();}
+            if(player!=null){publish(false);releasePlayer();}
             handler.removeCallbacks(tick);ready=false;error=null;
             key=i.getStringExtra("key");title=i.getStringExtra("title");author=i.getStringExtra("author");
             speed=(float)i.getDoubleExtra("speed",1);
@@ -117,7 +118,10 @@ public class PlayerService extends Service {
             try{
                 player.setAudioAttributes(attributes());
                 player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
-                player.setDataSource(i.getStringExtra("file"));
+                if(i.hasExtra("stream")){
+                    stream=new OnlineAudio(Orbit.shared(this),i.getStringExtra("stream"),i.getLongExtra("size",-1),getFileStreamPath(key+".bin"));
+                    player.setDataSource(stream);
+                } else player.setDataSource(i.getStringExtra("file"));
                 player.setOnPreparedListener(m->{
                     duration=m.getDuration(); ready=true;
                     if(position>0 && position<duration-500)seek(position);
@@ -140,11 +144,20 @@ public class PlayerService extends Service {
         }
         return START_NOT_STICKY;
     }
-    private void failed(){ready=false;error="This audio file could not be decoded.";publish(false);stopSelf();}
+    private void failed(){
+        ready=false;
+        error=stream==null ? "This audio file could not be decoded." : "Playback interrupted. Check your connection and retry.";
+        publish(false);
+        stopSelf();
+    }
+    private void releasePlayer(){
+        if(stream!=null){stream.close();stream=null;}
+        if(player!=null){player.release();player=null;}
+    }
     @Override public void onDestroy(){
         handler.removeCallbacks(tick);unregisterReceiver(unplug);
         audio.abandonAudioFocusRequest(focus);
-        if(player!=null)player.release();
+        releasePlayer();
         session.release();stopForeground(STOP_FOREGROUND_REMOVE);
         if(error==null)state="{}";
         super.onDestroy();

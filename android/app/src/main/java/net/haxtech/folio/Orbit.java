@@ -17,10 +17,17 @@ final class Orbit {
     private static final String KEY = "folio_session";
     private final SharedPreferences prefs;
     private String server, access, user, refresh;
-    private final Context context;
+    private final File filesDir;
+    private final String appName;
 
-    Orbit(Context context) {
-        this.context = context;
+    private static Orbit instance;
+    static synchronized Orbit shared(Context context) {
+        if(instance==null) instance=new Orbit(context.getApplicationContext());
+        return instance;
+    }
+    private Orbit(Context context) {
+        filesDir = context.getFilesDir();
+        appName = context.getString(R.string.app_name);
         prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE);
         server = prefs.getString("server", context.getString(R.string.default_server));
         user = prefs.getString("user", "");
@@ -57,7 +64,7 @@ final class Orbit {
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(12000);
         c.setReadTimeout(45000);
-        c.setRequestProperty("User-Agent",context.getString(R.string.app_name)+" Android/"+BuildConfig.VERSION_NAME);
+        c.setRequestProperty("User-Agent",appName+" Android/"+BuildConfig.VERSION_NAME);
         if (token!=null) c.setRequestProperty("Authorization","Bearer "+token);
         if (data!=null) {
             c.setDoOutput(true);
@@ -97,7 +104,7 @@ final class Orbit {
             throw new IOException("Enter the HTTPS address of your BookOrbit server.");
         String name=request.getString("user").trim();
         JSONObject dto=new JSONObject().put("username",name).put("password",request.getString("pass"))
-                .put("clientKind","native").put("deviceLabel",context.getString(R.string.app_name)+" for Android");
+                .put("clientKind","native").put("deviceLabel",appName+" for Android");
         accept(host,name,json(connect(host,"auth/login",null,dto)));
         return status();
     }
@@ -115,9 +122,13 @@ final class Orbit {
         return access;
     }
     private HttpURLConnection request(String path, JSONObject data) throws Exception {
+        return request(path,data,null);
+    }
+    private HttpURLConnection request(String path, JSONObject data,String range) throws Exception {
         String bearer,host;
         synchronized(this){bearer=token(null);host=server;}
         HttpURLConnection c=connect(host,path,bearer,data);
+        if(range!=null) c.setRequestProperty("Range",range);
         if (c.getResponseCode()==401) {
             c.disconnect();
             synchronized(this){
@@ -125,8 +136,31 @@ final class Orbit {
                 bearer=token(bearer);
             }
             c=connect(host,path,bearer,data);
+            if(range!=null) c.setRequestProperty("Range",range);
         }
         return c;
+    }
+    HttpURLConnection stream(String path,String range) throws Exception {
+        HttpURLConnection c=request(path,null,range);
+        try {
+            check(c.getResponseCode());
+            return c;
+        } catch(Exception e) { c.disconnect(); throw e; }
+    }
+    JSONObject audioAsset(int book,int file,String format) throws Exception {
+        // BookOrbit serves WAV and AAC as regular files, outside the audiobook manifest.
+        if ("wav".equals(format) || "aac".equals(format))
+            return new JSONObject().put("path","books/files/"+file+"/serve");
+        String prefix="audiobooks/"+book;
+        JSONArray assets=json(request(prefix+"/manifest",null)).getJSONArray("assets");
+        for(int n=0;n<assets.length();n++){
+            JSONObject item=assets.getJSONObject(n);
+            if(item.getInt("fileId")!=file) continue;
+            String asset=item.getString("assetId");
+            if(!asset.matches("[a-zA-Z0-9_-]+")) break;
+            return item.put("path",prefix+"/assets/"+asset+"/content");
+        }
+        throw new IOException("Track unavailable. Refresh your library and try again.");
     }
     JSONObject page(int page) throws Exception {
         JSONObject q=new JSONObject().put("sort",new JSONArray().put(new JSONObject().put("field","addedAt").put("dir","desc")))
@@ -139,11 +173,11 @@ final class Orbit {
     interface Status { void update(long size,long total); }
     void download(int id, File local, boolean cover, Status status) throws Exception {
         HttpURLConnection c=request(cover ? "books/"+id+"/thumbnail" : "books/files/"+id+"/download",null);
-        File tmp=File.createTempFile("folio", ".part",context.getFilesDir());
+        File tmp=File.createTempFile("folio", ".part",filesDir);
         try {
             check(c.getResponseCode());
             long total=c.getContentLengthLong();
-            if(total>context.getFilesDir().getUsableSpace()) throw new IOException("Not enough free space on this phone.");
+            if(total>filesDir.getUsableSpace()) throw new IOException("Not enough free space on this phone.");
             try(InputStream in=c.getInputStream(); OutputStream out=new FileOutputStream(tmp)){
                 long size=MainActivity.copy(in,out,total,status);
                 if (size==0 || (total>0 && total!=size)) throw new IOException("Download incomplete. Try again.");

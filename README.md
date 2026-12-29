@@ -2,7 +2,7 @@
 
 BookArbiter is a fork of BookOrbit with an [Android reader](android/README.md) for ebooks, PDFs, comics, and audiobooks.
 
-Type an exact zoom percentage or drag to adjust it. Customize fonts and dimming, save bookmarks, and download books for offline reading.
+Read and listen online, or tap download to save a title offline. Adjust zoom, fonts, and dimming, and save bookmarks.
 
 [Build the Android app](android/README.md#build) · [Set up the server](https://github.com/bookorbit/bookorbit#quick-start-docker)
 

@@ -935,7 +935,9 @@ nav button:first-child svg {
   min-height: 44px;
 }
 .accents button[aria-pressed='true'] i {
-  box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--accent);
+  box-shadow:
+    0 0 0 2px var(--sheet),
+    0 0 0 4px var(--accent);
 }
 .miniDots {
   display: inline-flex;
@@ -1030,7 +1032,9 @@ nav button:first-child svg {
   background: var(--p-paper-bg, var(--bg));
   color: var(--p-paper-fg, var(--fg));
   border: 1px solid var(--p-line, var(--line));
-  font: 400 0.88rem/1.45 Literata, serif;
+  font:
+    400 0.88rem/1.45 Literata,
+    serif;
 }
 .colorRow {
   display: flex;
@@ -1251,7 +1255,9 @@ nav button:first-child svg {
   border: 1px solid #ffffff26;
 }
 .quickSwatches button[aria-pressed='true'] {
-  box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--accent);
+  box-shadow:
+    0 0 0 2px var(--sheet),
+    0 0 0 4px var(--accent);
 }
 .jsonBox {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1346,6 +1352,13 @@ input[type='range'] {
   padding: 14px 6% 32px;
   overflow: auto;
   text-align: center;
+}
+.offlineAction {
+  color: var(--accent);
+}
+.audio header b {
+  flex: 1;
+  text-align: left;
 }
 .audio header {
   margin: 0 -12px 20px;

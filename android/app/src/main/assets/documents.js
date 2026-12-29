@@ -1,4 +1,4 @@
-import { esc } from './common.js'
+import { esc, toast } from './common.js'
 
 function unpack(buffer, accept) {
   let total = 0
@@ -127,25 +127,104 @@ function comic(buffer) {
     },
   }
 }
+async function onlineComic(b) {
+  const src = 'comic/' + b.id
+  let local
+  const reply = await fetch(src, { cache: 'no-store' })
+  if (!reply.ok) throw Error('Cannot load this comic. Check your connection.')
+  const { pageCount } = await reply.json()
+  if (!Number.isInteger(pageCount) || pageCount < 1) throw Error('No comic pages found.')
+  return {
+    comic: true,
+    count: pageCount,
+    close() {
+      local?.close()
+    },
+    async page(n) {
+      if (!b.online) {
+        local ??= await readDocument(b)
+        return local.page(n)
+      }
+      const img = new Image()
+      img.src = src + '/' + n
+      await img.decode()
+      return img
+    },
+  }
+}
+async function openOnlinePdf(engine, src, options, b) {
+  let local
+  const chunkSize = 128 * 1024
+  const controller = new AbortController()
+  const fetchChunk = async (start, end) => {
+    if (!b.online) {
+      local ??= fetch('data/' + b.key + '.bin').then((r) => r.blob())
+      const file = await local
+      return { bytes: new Uint8Array(await file.slice(start, end).arrayBuffer()), length: file.size }
+    }
+    const response = await fetch(src + '/' + start + '/' + (end - 1), {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    if (!response.ok) throw Error('Cannot load PDF. Check your connection.')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const length = Number(response.headers.get('X-Book-Size'))
+    if (!length || bytes.length !== Math.min(end, length) - start) throw Error('Incomplete PDF response.')
+    return { bytes, length }
+  }
+  const { bytes, length } = await fetchChunk(0, chunkSize)
+  if (length === bytes.length) return engine.getDocument({ ...options, data: bytes }).promise
+
+  const range = new engine.PDFDataRangeTransport(length, bytes)
+  range.abort = () => controller.abort()
+  range.requestDataRange = async (begin, end) => {
+    try {
+      const chunk = await fetchChunk(begin, end)
+      if (chunk.length !== length) throw Error('The PDF changed. Reopen the book.')
+      if (!controller.signal.aborted) range.onDataRange(begin, chunk.bytes)
+    } catch (error) {
+      if (controller.signal.aborted) return
+      controller.abort()
+      toast(error.message)
+      await task.destroy()
+    }
+  }
+  const task = engine.getDocument({
+    ...options,
+    range,
+    rangeChunkSize: chunkSize,
+    disableStream: true,
+    disableAutoFetch: true,
+  })
+  return task.promise
+}
+
 export async function readDocument(b) {
-  const src = b.sample ? b.key + '.' + b.ext : 'data/' + b.key + '.bin'
-  const reply = await fetch(src)
-  if (!reply.ok) throw Error('File unavailable. Download it again.')
-  const buffer = await reply.arrayBuffer()
+  const src = b.online ? 'online/' + b.id : b.sample ? b.key + '.' + b.ext : 'data/' + b.key + '.bin'
+  const onlinePdf = b.online && b.ext === 'pdf'
+  if (b.online && b.ext === 'cbz') return onlineComic(b)
+  let buffer
+  if (!onlinePdf) {
+    const reply = await fetch(src, { cache: 'no-store' })
+    if (!reply.ok)
+      throw Error(b.online ? 'Cannot reach this title. Check your connection.' : 'Local file unavailable.')
+    buffer = await reply.arrayBuffer()
+  }
   switch (b.ext) {
     case 'pdf': {
       const engine = await import('./vendor/pdf.mjs')
       engine.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.mjs', location.href).href
-      const load = engine.getDocument({
-        data: buffer,
+      const options = {
         isEvalSupported: false,
         cMapUrl: new URL('vendor/cmaps/', location.href).href,
         cMapPacked: true,
         standardFontDataUrl: new URL('vendor/standard_fonts/', location.href).href,
         wasmUrl: new URL('vendor/wasm/', location.href).href,
         useWorkerFetch: false,
-      })
-      const pdf = await load.promise
+      }
+      const pdf = onlinePdf
+        ? await openOnlinePdf(engine, src, options, b)
+        : await engine.getDocument({ ...options, data: buffer }).promise
       let cache = new Map()
       return {
         pdf: true,

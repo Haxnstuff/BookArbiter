@@ -27,10 +27,20 @@ async function test() {
     'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAF0lEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC',
     'base64',
   )
+  const reads = []
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.hostname === 'folio.invalid' && url.pathname === '/data/custom_icon.png') {
       return route.fulfill({ status: 200, contentType: 'image/png', body: sampleIconPng })
+    }
+    if (url.hostname === 'folio.invalid' && url.pathname === '/online/2/0/131071') {
+      reads.push('online')
+      const body = fs.readFileSync(path.join(root, 'atlas.pdf'))
+      return route.fulfill({ body, headers: { 'X-Book-Size': String(body.length) } })
+    }
+    if (url.hostname === 'folio.invalid' && url.pathname.startsWith('/data/orbit_')) {
+      reads.push('offline')
+      return route.fulfill({ path: path.join(root, 'atlas.pdf') })
     }
     const filename = url.pathname === '/data/test.bin' && map ? map : path.join(root, url.pathname)
     if (url.hostname !== 'folio.invalid' || !fs.existsSync(filename)) return route.fulfill({ status: 404 })
@@ -41,6 +51,8 @@ async function test() {
   })
   await page.addInitScript(() => {
     window.audioActions = []
+    window.downloads = []
+    window.audioOpens = []
     window.iconState = {
       hasCustomIcon: false,
       launcherIcon: 'default',
@@ -56,7 +68,7 @@ async function test() {
             files: window.iconState.hasCustomIcon ? ['custom_icon.png'] : [],
             user: '',
             server: '',
-            version: '1.0.3',
+            version: '1.0.4',
             launcherIcon: window.iconState.launcherIcon,
             hasCustomIcon: window.iconState.hasCustomIcon,
             canPinIcon: true,
@@ -82,7 +94,15 @@ async function test() {
           window.iconState.launcherIcon = p.id
           value = p.id
         }
-        if (method === 'audio') window.audioActions.push(p.action)
+        if (method === 'audio') {
+          window.audioActions.push(p.action)
+          if (p.action === 'open') window.audioOpens.push(p.remote || null)
+        }
+        if (method === 'download') {
+          window.downloads.push(p.id)
+          if (window.failSave)
+            return queueMicrotask(() => window.receive(String(id), { error: 'Download denied' }))
+        }
         if (method === 'login') value = { server: p.server, user: p.user }
         if (method === 'list')
           value = {
@@ -124,18 +144,21 @@ async function test() {
     await z.press('Enter')
   }
   const cdp = await page.context().newCDPSession(page)
-  const touch = (type, points, timestamp) =>
+  const touch = (type, points) =>
     cdp.send('Input.dispatchTouchEvent', {
       type,
-      timestamp,
       touchPoints: points.map(([x, y], id) => ({ x, y, id })),
     })
-  const swipe = async (from, to, duration = 0.22) => {
-    const start = Date.now() / 1000
-    await touch('touchStart', [[from, 300]], start)
-    await touch('touchMove', [[(from + to) / 2, 300]], start + duration / 2)
-    await touch('touchMove', [[to, 300]], start + duration * 0.95)
-    await touch('touchEnd', [], start + duration)
+  const swipe = async (from, to, durationMs = 160) => {
+    const before = await page.innerText('#page')
+    await touch('touchStart', [[from, 300]])
+    await page.waitForTimeout(durationMs / 2)
+    await touch('touchMove', [[(from + to) / 2, 300]])
+    await page.waitForTimeout(durationMs / 2)
+    await touch('touchMove', [[to, 300]])
+    await touch('touchEnd', [])
+    if (durationMs < 420)
+      await page.waitForFunction((old) => document.querySelector('#page').textContent !== old, before)
     await page.waitForSelector('#stage canvas')
   }
   const doubleTap = async (x) => {
@@ -158,6 +181,7 @@ async function test() {
     await click('open:atlas')
     await page.waitForSelector('canvas')
     await snap('pdf')
+    assert.equal(await page.locator('.offlineAction').count(), 0)
     await setZoom(137.5)
     assert.equal(await z.inputValue(), '137.5')
     await turnByTap(350, 2)
@@ -188,7 +212,7 @@ async function test() {
     await page.waitForSelector('#stage canvas')
     const zoomedWidth = await page.locator('#stage').evaluate((el) => el.clientWidth)
     const beforePan = await page.locator('#stage').boundingBox()
-    await swipe(310, 80, 0.65)
+    await swipe(310, 80, 650)
     assert((await page.locator('#stage').boundingBox()).x < beforePan.x)
     assert.equal(await page.innerText('#page'), '1 / 4')
     for (const number of [2, 3, 2, 1]) {
@@ -352,8 +376,8 @@ async function test() {
     }
     await click('tab:Settings')
     assert.equal(await page.getAttribute('[data-do="pref:doubleTapPages"]', 'aria-checked'), 'true')
-    assert(await page.locator('.themes button').count() >= 12)
-    assert(await page.locator('.accents button').count() >= 15)
+    assert((await page.locator('.themes button').count()) >= 12)
+    assert((await page.locator('.accents button').count()) >= 15)
     await snap('settings')
     assert.match(await page.innerText('[data-do="credits"]'), /About BookArbiter/)
     await click('credits')
@@ -478,10 +502,41 @@ async function test() {
     await page.fill('[name=pass]', 'fixture')
     await page.click('#login button')
     await page.waitForSelector('.shelf .tile:nth-child(5)')
+    const remotePdf = page.locator('.tile .open').filter({ hasText: 'One title' })
+    const downloads = () => page.evaluate(() => window.downloads)
+    const save = page.getByRole('button', { name: 'Download for offline use' })
+    await remotePdf.click()
+    await page.waitForSelector('#stage canvas')
+    assert.deepEqual(reads, ['online'])
+    assert.deepEqual(await downloads(), [])
+    await page.evaluate(() => {
+      window.failSave = true
+    })
+    await save.click()
+    await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Download denied')
+    assert(await save.isEnabled())
+    await page.evaluate(() => {
+      window.failSave = false
+    })
+    await save.click()
+    await page.waitForSelector('.offlineAction[aria-label="Saved offline"]')
+    assert.deepEqual(await downloads(), [2, 2])
+    await click('exit')
+    await click('filter:Offline')
+    assert.equal(await page.locator('.tile .open').filter({ hasText: 'Another title' }).count(), 0)
+    await remotePdf.click()
+    await page.waitForSelector('#stage canvas')
+    assert.deepEqual(reads, ['online', 'offline'])
+    await click('exit')
     await click('filter:Audio')
     assert.equal(await page.locator('.tile').count(), 1)
     await page.locator('.tile .open').click()
     await page.waitForSelector('.audio')
+    assert.deepEqual(await page.evaluate(() => window.audioOpens), [{ book: 13, id: 3, ext: 'mp3' }])
+    assert.deepEqual(await downloads(), [2, 2])
+    await save.click()
+    await page.waitForSelector('.offlineAction[aria-label="Saved offline"]')
+    assert.deepEqual(await downloads(), [2, 2, 3])
     const audioActions = await page.evaluate(() => window.audioActions.slice())
     await doubleTap(310)
     await doubleTap(80)
@@ -496,6 +551,12 @@ async function test() {
     await click('audioNotes')
     assert.equal(await page.locator('#sheet .row').count(), 1)
     await click('dismiss')
+    await click('audioClose')
+    await page.waitForFunction(() => document.querySelector('#mini').hidden)
+    await page.locator('.tile .open').click()
+    await page.waitForSelector('.audio')
+    assert.equal(await page.evaluate(() => window.audioOpens.at(-1)), null)
+    assert.deepEqual(await downloads(), [2, 2, 3])
     await click('audioClose')
     await click('filter:All')
     await click('tab:Settings')
@@ -518,7 +579,7 @@ async function test() {
     }
     assert.deepEqual(errors, [])
     console.log(
-      'PASS library, PDF, text, EPUB, zoom, page taps, audiobook controls, marks, reflow, preferences, search, mock server, responsive sizes',
+      'PASS library, PDF, text, EPUB, zoom, page taps, audiobook controls, marks, reflow, preferences, search, online reading, streaming, offline saves, responsive sizes',
     )
   } catch (e) {
     await snap('failure')

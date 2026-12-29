@@ -14,6 +14,7 @@
   flex: none;
 }
 .readTitle {
+  min-width: 0;
   flex: 1;
   justify-content: flex-start;
   font-size: 0.95rem;
@@ -47,6 +48,8 @@
 #stage canvas {
   position: absolute;
   background: white;
+  /* Keep touch events on the stage while PDF tiles are replaced. */
+  pointer-events: none;
 }
 #stage img {
   position: absolute;
