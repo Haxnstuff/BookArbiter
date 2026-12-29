@@ -9,7 +9,3 @@ Read and listen online, or tap download to save a title offline. Adjust zoom, fo
 ## Attribution
 
 [Powered by BookOrbit](https://github.com/bookorbit/bookorbit). This is a modified version of BookOrbit and is not an official BookOrbit release. The Android app was added on December 29, 2026.
-
-Copyright (C) 2025-2026 neon. Additional copyright is held by the respective BookOrbit contributors.
-
-[AGPL v3](LICENSE) · [Additional terms](ADDITIONAL_TERMS.md) · [Notice](NOTICE)
